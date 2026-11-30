@@ -57,6 +57,16 @@ if [ $status -ne 0 ]; then
 	exit 1
 fi
 
+# Our workflows stay as they are: the official ones are Jellyfin's own CI, and a workflow
+# can't push changes to workflow files with its token. Say what the official release changed there.
+changed=$(git diff --name-only HEAD -- .github/workflows; git ls-files --others --exclude-standard -- .github/workflows)
+if [ -n "$changed" ]; then
+	echo "Kept our workflows; the official release changed:"
+	echo "$changed" | sort -u | sed 's/^/  /'
+fi
+rm -rf .github/workflows
+git checkout HEAD -- .github/workflows
+
 git add -A
 git commit --quiet -m "Update to official Jellyfin Android TV $target"
 echo "Done: official $target plus the Pickyfin changes."
