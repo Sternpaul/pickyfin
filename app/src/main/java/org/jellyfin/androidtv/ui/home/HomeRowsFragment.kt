@@ -57,6 +57,10 @@ import org.jellyfin.sdk.api.sockets.subscribe
 import org.jellyfin.sdk.model.api.LibraryChangedMessage
 import org.jellyfin.sdk.model.api.UserDataChangedMessage
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
+import org.jellyfin.androidtv.ui.settings.compat.SettingsViewModel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import timber.log.Timber
 import kotlin.time.Duration.Companion.seconds
 
@@ -187,6 +191,14 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 					.launchIn(this)
 			}
 		}
+
+		// Pickyfin: settings is an overlay that doesn't pause this screen, so reload the
+		// rows when it closes (e.g. after "Show Playlists on home" was changed)
+		activityViewModel<SettingsViewModel>().value.visible
+			.drop(1)
+			.filter { visible -> !visible }
+			.onEach { refreshRows(force = true, delayed = false) }
+			.launchIn(lifecycleScope)
 
 		// Subscribe to Audio messages
 		mediaManager.addAudioEventListener(this)

@@ -317,6 +317,11 @@ class UserPreferences(context: Context) : SharedPreferenceStore(
 		 * Integrate with androidx.tvprovider for the Android TV home screen.
 		 */
 		var tvProviderEnabled = booleanPreference("tv_provider_enabled", true)
+
+		/**
+		 * Pickyfin: show the Playlists library in the home screen's "My media" row.
+		 */
+		var pickyfinHomeShowPlaylists = booleanPreference("pickyfin_home_show_playlists", false)
 	}
 
 	init {

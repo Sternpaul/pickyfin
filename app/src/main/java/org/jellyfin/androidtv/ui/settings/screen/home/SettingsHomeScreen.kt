@@ -3,6 +3,8 @@ package org.jellyfin.androidtv.ui.settings.screen.home
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import org.jellyfin.androidtv.ui.base.form.Checkbox
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import org.jellyfin.androidtv.R
@@ -38,6 +40,17 @@ fun SettingsHomeScreen() {
 				captionContent = { Text(stringResource(userSettingPreferences[section].nameRes)) },
 				onClick = { router.push(Routes.HOME_SECTION, mapOf("index" to index.toString())) },
 				modifier = Modifier.focusKey("home_section_$index")
+			)
+		}
+
+		item {
+			var showPlaylists by rememberPreference(userPreferences, UserPreferences.pickyfinHomeShowPlaylists)
+			ListButton(
+				headingContent = { Text(stringResource(R.string.pickyfin_home_show_playlists)) },
+				trailingContent = { Checkbox(checked = showPlaylists) },
+				captionContent = { Text(stringResource(R.string.pickyfin_home_show_playlists_description)) },
+				onClick = { showPlaylists = !showPlaylists },
+				modifier = Modifier.focusKey("pickyfin_home_show_playlists")
 			)
 		}
 

@@ -15,6 +15,9 @@ import org.jellyfin.androidtv.data.querying.GetTrailersRequest
 import org.jellyfin.androidtv.data.repository.UserViewsRepository
 import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.androidtv.ui.browsing.BrowseGridFragment.SortOption
+import org.jellyfin.sdk.model.api.CollectionType
+import org.jellyfin.androidtv.preference.UserPreferences
+import org.koin.core.context.GlobalContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.jellyfin.sdk.api.client.extensions.artistsApi
@@ -236,6 +239,11 @@ fun ItemRowAdapter.retrieveUserViews(api: ApiClient, userViewsRepository: UserVi
 
 			val filteredItems = response.items
 				.filter { userViewsRepository.isSupported(it.collectionType) }
+				.filterNot { item ->
+					// Pickyfin: Playlists stays off the home screen unless turned on in Settings -> Home
+					homeViewsRow && item.collectionType == CollectionType.PLAYLISTS &&
+						!GlobalContext.get().get<UserPreferences>()[UserPreferences.pickyfinHomeShowPlaylists]
+				}
 
 			setItems(
 				items = filteredItems,

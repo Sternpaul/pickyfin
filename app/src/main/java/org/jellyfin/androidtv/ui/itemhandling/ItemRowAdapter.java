@@ -336,6 +336,17 @@ public class ItemRowAdapter extends MutableObjectAdapter<Object> {
         staticHeight = true;
     }
 
+    // Pickyfin: the home screen's views row, which follows the "Show Playlists on home" setting
+    private boolean homeViewsRow = false;
+
+    public void setHomeViewsRow(boolean homeViewsRow) {
+        this.homeViewsRow = homeViewsRow;
+    }
+
+    public boolean getHomeViewsRow() {
+        return homeViewsRow;
+    }
+
     public ItemRowAdapter(Context context, GetResumeItemsRequest query, int chunkSize, boolean preferParentThumb, boolean staticHeight, Presenter presenter, MutableObjectAdapter<Row> parent) {
         super(presenter);
         this.context = context;
