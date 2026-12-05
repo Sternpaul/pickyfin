@@ -45,6 +45,12 @@ public sealed class UserProfile
     public string HiddenItems { get; set; } = "";
 
     public HashSet<Guid> HiddenIds() => Ids.Parse(HiddenItems).ToHashSet();
+
+    /// <summary>Films this person watched that don't shape their taste (a bad one, or someone else
+    /// watched it on their account). Still watched: never recommended again. Comma separated ids.</summary>
+    public string IgnoredWatches { get; set; } = "";
+
+    public HashSet<Guid> IgnoredIds() => Ids.Parse(IgnoredWatches).ToHashSet();
 }
 
 /// <summary>Movies the admin put into one of a person's rows; they stay there (first) until watched.</summary>
@@ -238,6 +244,7 @@ public sealed class Database
         AddColumn("Users", "LetterboxdSynced", "TEXT NULL");
         AddColumn("Users", "LetterboxdStatus", "TEXT NULL");
         AddColumn("Users", "HiddenItems", "TEXT NOT NULL DEFAULT ''");
+        AddColumn("Users", "IgnoredWatches", "TEXT NOT NULL DEFAULT ''");
         AddColumn("Users", "LastSeenEpisode", "TEXT NULL");
         AddColumn("Users", "SeriesLevels", "TEXT NULL");
 

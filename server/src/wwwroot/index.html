@@ -2383,14 +2383,14 @@ async function openUser(id, name, tab = 'letterboxd') {
       ${lb.Watched.length || lb.Watchlist.length ? '<div class="actions"><button class="btn quiet" id="lb-clear">Forget all Letterboxd data</button></div>' : ''}
     </div>
     <div data-tab="history" class="hidden">
-      <p class="note" style="margin-top:0">Films ${esc(name)} finished in Jellyfin, newest first. Faded ones were watched before the "count from" date and don't shape taste.</p>
+      <p class="note" style="margin-top:0">Films ${esc(name)} finished in Jellyfin, newest first. Faded ones don't shape taste: watched before the "count from" date, or set not to count (a bad one, or someone else watched it on this account). They stay watched, so they're never recommended again.</p>
       <div style="margin:0 0 6px"><button class="btn" id="wh-add">Add a film watched elsewhere</button></div>
       <div class="picker hidden" id="wh-picker">
         <div class="inline" style="align-items:center"><input type="search" placeholder="Search the library by title, year, director or actor" autocomplete="off" spellcheck="false" style="flex:1"><label class="note" for="wh-date">watched on</label><input type="date" id="wh-date" style="width:auto"></div>
         <p class="note">Marked as watched in Jellyfin, as if ${esc(name)} had played it there: it's no longer recommended and shapes taste like the rest. Leave the day empty if you don't know it; today is used then.</p>
         <div class="results"></div>
       </div>
-      ${d.History.length ? `<table class="list"><tr><th>Film</th><th>Last watched</th><th></th><th></th></tr>${d.History.map(h => `<tr class="${h.Counted ? '' : 'dim'}"><td>${esc(h.Title)} <span class="y">${h.Year ?? ''}</span></td><td>${day(h.LastPlayed)}</td><td class="note">${h.Counted ? 'counts' : 'ignored'}</td><td style="text-align:right"><button class="btn quiet wh-rm" data-id="${h.Id}" data-title="${esc(h.Title)}">Not watched</button></td></tr>`).join('')}</table>` : '<p class="empty">Nothing watched yet.</p>'}
+      ${d.History.length ? `<table class="list"><tr><th>Film</th><th>Last watched</th><th></th><th></th></tr>${d.History.map(h => `<tr class="${h.Counted ? '' : 'dim'}"><td>${esc(h.Title)} <span class="y">${h.Year ?? ''}</span></td><td>${day(h.LastPlayed)}</td><td class="note">${h.Ignored ? 'set not to count' : h.Counted ? 'counts' : 'before "count from"'}</td><td style="text-align:right;white-space:nowrap"><button class="btn quiet wh-count" data-id="${h.Id}" data-counts="${h.Ignored ? 1 : 0}">${h.Ignored ? 'Count again' : "Don't count"}</button> <button class="btn quiet wh-rm" data-id="${h.Id}" data-title="${esc(h.Title)}" title="Mark as not watched in Jellyfin">Not watched</button></td></tr>`).join('')}</table>` : '<p class="empty">Nothing watched yet.</p>'}
     </div>
     <div data-tab="series" class="hidden">
       <p class="note" style="margin-top:0">Series ${esc(name)} watched in Jellyfin, newest first. Series aren't recommended (yet), but they shape taste in films: 3 or more episodes count, a finished one (most of its episodes, or 3+ seasons) counts most. ${d.SeriesWeight ? `Up to ${10} of them count, the most recent ones; how much is set on Tuning.` : 'Switched off on Tuning: none count now.'} Episodes before the "count from" date don't count.</p>
@@ -2468,6 +2468,11 @@ function watchedEditor(d, id, name) {
     else if (e.key === 'Enter') { e.preventDefault(); add(found[sel]); }
     else if (e.key === 'Escape') { e.stopPropagation(); panel.classList.add('hidden'); }
   };
+  $$('.wh-count', $('#d-body')).forEach(b => b.onclick = async () => {
+    try { await call('PUT', `/api/users/${id}/watched/${b.dataset.id}/counts`, { Counts: b.dataset.counts === '1' }); } catch (err) { toast(err.message); return; }
+    toast(b.dataset.counts === '1' ? 'Counts again' : "Doesn't count for taste any more");
+    openUser(id, name, 'history');
+  });
   $$('.wh-rm', $('#d-body')).forEach(b => b.onclick = async () => {
     if (!confirm(`Mark ${b.dataset.title} as not watched by ${name}? This changes it in Jellyfin too.`)) return;
     try { await call('DELETE', `/api/users/${id}/watched/${b.dataset.id}`); } catch (err) { toast(err.message); return; }

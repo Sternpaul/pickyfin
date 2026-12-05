@@ -25,6 +25,7 @@ public static class BrowserApi
     /// <summary>A row as the admin left it: all movies in order, which of them they added, and which they took out.</summary>
     public sealed record RowEdit(List<Guid> Items, List<Guid>? Added, List<Guid>? Removed);
     public sealed record WatchedEntry(Guid ItemId, DateTime? Date);
+    public sealed record WatchCounts(bool Counts);
 
     /// <summary>Lower case, no accents, punctuation as spaces: "Amélie" and "amelie", "Spider-Man" and "spider man" match.</summary>
     internal static string Fold(string? text)
@@ -564,6 +565,7 @@ public static class BrowserApi
             List<JellyfinItem> items;
             try { items = await jellyfin.GetMoviesAsync(id, withDetails: false, ct); }
             catch (Exception error) when (error is JellyfinException or HttpRequestException) { items = new(); }
+            var ignored = user.IgnoredIds();
             var played = items
                 .Where(i => i.UserData is { Played: true })
                 .OrderByDescending(i => i.UserData!.LastPlayedDate ?? DateTime.MinValue)
@@ -574,7 +576,8 @@ public static class BrowserApi
                     Title = i.Name,
                     Year = i.ProductionYear,
                     LastPlayed = i.UserData!.LastPlayedDate,
-                    Counted = user.CountHistoryFrom is null || (i.UserData.LastPlayedDate ?? DateTime.MinValue) >= user.CountHistoryFrom,
+                    Ignored = ignored.Contains(i.Id),
+                    Counted = !ignored.Contains(i.Id) && (user.CountHistoryFrom is null || (i.UserData.LastPlayedDate ?? DateTime.MinValue) >= user.CountHistoryFrom),
                 })
                 .ToList();
 
@@ -713,6 +716,21 @@ public static class BrowserApi
             catch (JellyfinException error) { return Results.Problem(error.Message, statusCode: 502); }
             await using var db = database.Open();
             await db.Users.Where(u => u.UserId == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.RefreshRequested, true), ct);
+            worker.Wake();
+            return Results.Ok();
+        });
+
+        // A watched film that shouldn't shape taste (or should again); it stays watched
+        admin.MapPut("/users/{id:guid}/watched/{item:guid}/counts", async (Guid id, Guid item, WatchCounts body, Database database, RefreshService worker, CancellationToken ct) =>
+        {
+            await using var db = database.Open();
+            var user = await db.Users.FirstOrDefaultAsync(u => u.UserId == id, ct);
+            if (user is null) return Results.NotFound();
+            var ignored = user.IgnoredIds();
+            if (body.Counts) ignored.Remove(item); else ignored.Add(item);
+            user.IgnoredWatches = Ids.Join(ignored);
+            user.RefreshRequested = true;
+            await db.SaveChangesAsync(ct);
             worker.Wake();
             return Results.Ok();
         });

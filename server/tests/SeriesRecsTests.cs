@@ -189,6 +189,30 @@ public class SeriesRecsTests
         Assert.Contains("series rows off", filmsOnly.Summary);
     });
 
+    [Fact]
+    public Task A_watch_set_not_to_count_stays_watched_but_shapes_nothing() => WithDatabase(async database =>
+    {
+        var s = ServerSettings.Current;
+        s.SeriesRecommendations = false;
+        s.ApiKey = "";
+        var films = Enumerable.Range(0, 60).Select(i => new MovieMetadata { ItemId = Guid.NewGuid(), Title = $"Film {i}", IsClassified = true, ReleaseYear = 2010 + i, Subcategories = """["Crime Drama"]""", Moods = """["tense"]""" }).ToList();
+        await using (var db = database.Open()) { db.Movies.AddRange(films); await db.SaveChangesAsync(); }
+        // Film 0 watched yesterday (set not to count), film 1 a week ago
+        var jellyfin = new Fake(request => request.RequestUri!.Query.Contains("IncludeItemTypes=Movie")
+            ? Json(new { Items = films.Select((f, i) => new { Id = f.ItemId, Name = f.Title, UserData = new { Played = i < 2, LastPlayedDate = i < 2 ? DateTime.UtcNow.AddDays(i == 0 ? -1 : -7) : (DateTime?)null } }) })
+            : Json(new { Items = Array.Empty<object>() }));
+        var curator = new Curator(new JellyfinClient(new HttpClient(jellyfin)), new MovieStore(database), new AIProviderFactory(new NoHttp(), NullLoggerFactory.Instance), database,
+            new Meaning(new NoHttp(), database, NullLogger<Meaning>.Instance), NullLogger<Curator>.Instance);
+        var user = new UserProfile { UserId = Guid.NewGuid(), Name = "Test", Enabled = true, IgnoredWatches = Ids.Join(new[] { films[0].ItemId }) };
+
+        var result = await curator.CurateAsync(user, null, CancellationToken.None);
+        Assert.Contains("1 counted watch(es)", result.Summary);
+        Assert.All(result.Rows, r => Assert.DoesNotContain(films[0].ItemId, r.Items)); // still watched
+        // "Because You Watched" builds on film 1, not the newer film 0
+        Assert.DoesNotContain(result.Rows, r => r.Name.Contains("Film 0"));
+        Assert.Contains(result.Rows, r => r.Name == Curator.BecausePrefix + "Film 1");
+    });
+
     private sealed class NoHttp : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => throw new InvalidOperationException("no web in this test");

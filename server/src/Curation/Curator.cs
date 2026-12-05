@@ -79,6 +79,9 @@ public sealed class Curator
             .Where(m => m is not null)
             .Select(m => m!)
             .ToList();
+        // What shapes taste: the counted history without the films set not to count
+        var ignored = user.IgnoredIds();
+        var counted = history.Where(m => !ignored.Contains(m.ItemId)).ToList();
 
         // Candidates: what this user may see and hasn't finished or started
         var candidates = visible
@@ -140,7 +143,7 @@ public sealed class Curator
             brief is null ? 0 : Meaning.Blend(BriefScore(m, brief), meaningWeight > 0 ? meaning.BriefScore(user.UserId, m.ItemId) : null, meaningWeight);
 
         // 2. Shortlist
-        var recentHistory = history.Take(30).ToList();
+        var recentHistory = counted.Take(30).ToList();
         // Series they watched (all of them, with whether each counts): taste in films (weighed by
         // Tuning), and what series rows build on
         var seriesData = await LoadSeriesAsync(user, cancellationToken);
@@ -194,7 +197,7 @@ public sealed class Curator
         var used = new HashSet<Guid>(recommended);
         var countryShares = BecauseRow.CountryShares(library.Values);
         var slot = 1;
-        foreach (var seed in history.Where(m => m.IsClassified).DistinctBy(Identity).Take(Math.Clamp(Settings.BecauseRows, 0, 2)))
+        foreach (var seed in counted.Where(m => m.IsClassified).DistinctBy(Identity).Take(Math.Clamp(Settings.BecauseRows, 0, 2)))
         {
             var mine = Pins($"because-{slot}");
             var seedScores = candidates
@@ -226,7 +229,7 @@ public sealed class Curator
             seriesSummary = text;
         }
 
-        var summary = $"Films: {filmRows} row(s){pinText}; {history.Count} counted watch(es){seriesText}; brief {(brief is null || brief.IsEmpty ? "not set" : "used")}{lbText}; {how}. Series: {seriesSummary}.";
+        var summary = $"Films: {filmRows} row(s){pinText}; {counted.Count} counted watch(es){seriesText}; brief {(brief is null || brief.IsEmpty ? "not set" : "used")}{lbText}; {how}. Series: {seriesSummary}.";
         return new CurationResult(rows, summary);
     }
 
