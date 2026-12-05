@@ -24,6 +24,7 @@ public static class BrowserApi
 
     /// <summary>A row as the admin left it: all movies in order, which of them they added, and which they took out.</summary>
     public sealed record RowEdit(List<Guid> Items, List<Guid>? Added, List<Guid>? Removed);
+    public sealed record WatchedEntry(Guid ItemId, DateTime? Date);
 
     /// <summary>Lower case, no accents, punctuation as spaces: "Amélie" and "amelie", "Spider-Man" and "spider man" match.</summary>
     internal static string Fold(string? text)
@@ -700,6 +701,28 @@ public static class BrowserApi
             }
             // Fetch right away so the page can show what was found
             if (user.UseLetterboxd && LetterboxdSync.HasOnlineSource(user)) await letterboxd.SyncAsync(user, ct);
+            worker.Wake();
+            return Results.Ok();
+        });
+
+        // A film watched somewhere else: marked as watched in Jellyfin, so it counts like any other
+        admin.MapPost("/users/{id:guid}/watched", async (Guid id, WatchedEntry entry, Database database, JellyfinClient jellyfin, RefreshService worker, CancellationToken ct) =>
+        {
+            if (entry.Date is { } d && d.Date > DateTime.UtcNow.Date.AddDays(1)) return Results.Problem("That day hasn't come yet.", statusCode: 400);
+            try { await jellyfin.MarkPlayedAsync(id, entry.ItemId, entry.Date is { } day ? DateTime.SpecifyKind(day.Date.AddHours(12), DateTimeKind.Utc) : DateTime.UtcNow, ct); }
+            catch (JellyfinException error) { return Results.Problem(error.Message, statusCode: 502); }
+            await using var db = database.Open();
+            await db.Users.Where(u => u.UserId == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.RefreshRequested, true), ct);
+            worker.Wake();
+            return Results.Ok();
+        });
+
+        admin.MapDelete("/users/{id:guid}/watched/{item:guid}", async (Guid id, Guid item, Database database, JellyfinClient jellyfin, RefreshService worker, CancellationToken ct) =>
+        {
+            try { await jellyfin.MarkUnplayedAsync(id, item, ct); }
+            catch (JellyfinException error) { return Results.Problem(error.Message, statusCode: 502); }
+            await using var db = database.Open();
+            await db.Users.Where(u => u.UserId == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.RefreshRequested, true), ct);
             worker.Wake();
             return Results.Ok();
         });

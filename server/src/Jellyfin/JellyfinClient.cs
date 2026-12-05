@@ -246,6 +246,14 @@ public sealed class JellyfinClient
             throw new JellyfinException($"Jellyfin could not delete playlist {itemId}: {(int)response.StatusCode} {response.ReasonPhrase}");
     }
 
+    /// <summary>Marks a title as watched by the user in Jellyfin, on the given day (e.g. seen elsewhere).</summary>
+    public Task MarkPlayedAsync(Guid userId, Guid itemId, DateTime date, CancellationToken cancellationToken = default) =>
+        SendAsync(Request(HttpMethod.Post, $"/UserPlayedItems/{itemId}?userId={userId}&datePlayed={Uri.EscapeDataString(date.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture))}"), cancellationToken);
+
+    /// <summary>Marks a title as not watched by the user in Jellyfin.</summary>
+    public Task MarkUnplayedAsync(Guid userId, Guid itemId, CancellationToken cancellationToken = default) =>
+        SendAsync(Request(HttpMethod.Delete, $"/UserPlayedItems/{itemId}?userId={userId}"), cancellationToken);
+
     /// <summary>Names and ids of the playlists the user can see.</summary>
     public async Task<List<JellyfinItem>> GetPlaylistsAsync(Guid userId, CancellationToken cancellationToken = default)
     {

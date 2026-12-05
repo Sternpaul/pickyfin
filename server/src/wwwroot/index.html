@@ -2384,7 +2384,13 @@ async function openUser(id, name, tab = 'letterboxd') {
     </div>
     <div data-tab="history" class="hidden">
       <p class="note" style="margin-top:0">Films ${esc(name)} finished in Jellyfin, newest first. Faded ones were watched before the "count from" date and don't shape taste.</p>
-      ${d.History.length ? `<table class="list"><tr><th>Film</th><th>Last watched</th><th></th></tr>${d.History.map(h => `<tr class="${h.Counted ? '' : 'dim'}"><td>${esc(h.Title)} <span class="y">${h.Year ?? ''}</span></td><td>${day(h.LastPlayed)}</td><td class="note">${h.Counted ? 'counts' : 'ignored'}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing watched yet.</p>'}
+      <div style="margin:0 0 6px"><button class="btn" id="wh-add">Add a film watched elsewhere</button></div>
+      <div class="picker hidden" id="wh-picker">
+        <div class="inline" style="align-items:center"><input type="search" placeholder="Search the library by title, year, director or actor" autocomplete="off" spellcheck="false" style="flex:1"><label class="note" for="wh-date">watched on</label><input type="date" id="wh-date" style="width:auto"></div>
+        <p class="note">Marked as watched in Jellyfin, as if ${esc(name)} had played it there: it's no longer recommended and shapes taste like the rest. Leave the day empty if you don't know it; today is used then.</p>
+        <div class="results"></div>
+      </div>
+      ${d.History.length ? `<table class="list"><tr><th>Film</th><th>Last watched</th><th></th><th></th></tr>${d.History.map(h => `<tr class="${h.Counted ? '' : 'dim'}"><td>${esc(h.Title)} <span class="y">${h.Year ?? ''}</span></td><td>${day(h.LastPlayed)}</td><td class="note">${h.Counted ? 'counts' : 'ignored'}</td><td style="text-align:right"><button class="btn quiet wh-rm" data-id="${h.Id}" data-title="${esc(h.Title)}">Not watched</button></td></tr>`).join('')}</table>` : '<p class="empty">Nothing watched yet.</p>'}
     </div>
     <div data-tab="series" class="hidden">
       <p class="note" style="margin-top:0">Series ${esc(name)} watched in Jellyfin, newest first. Series aren't recommended (yet), but they shape taste in films: 3 or more episodes count, a finished one (most of its episodes, or 3+ seasons) counts most. ${d.SeriesWeight ? `Up to ${10} of them count, the most recent ones; how much is set on Tuning.` : 'Switched off on Tuning: none count now.'} Episodes before the "count from" date don't count.</p>
@@ -2401,6 +2407,7 @@ async function openUser(id, name, tab = 'letterboxd') {
         : '<p class="empty">Nothing written yet, or not read by the AI yet.</p>'}
     </div>`;
   rowsEditor(d, id);
+  watchedEditor(d, id, name);
   $$('[data-tab="series"] [data-film]', $('#d-body')).forEach(a => a.onclick = e => { e.preventDefault(); openMovie(a.dataset.film); });
   checkPosters($('#d-body'));
   const show = t => { $$('.tabs button', $('#d-body')).forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('[data-tab]', $('#d-body')).forEach(p => p.classList.toggle('hidden', p.dataset.tab !== t)); };
@@ -2423,6 +2430,50 @@ async function openUser(id, name, tab = 'letterboxd') {
     if (res.ok) { toast('Letterboxd export imported'); openUser(id, name); }
     else { let m = res.statusText; try { m = (await res.json()).detail || m; } catch {} $('#lb-up').textContent = m; $('#lb-up').className = 'note err'; }
   };
+}
+// ---------- adding films watched elsewhere ----------
+function watchedEditor(d, id, name) {
+  const panel = $('#wh-picker'), input = $('input[type=search]', panel), results = $('.results', panel), date = $('#wh-date');
+  const seen = new Set(d.History.map(h => h.Id));
+  date.max = new Date().toISOString().slice(0, 10);
+  let found = [], sel = 0, timer;
+  $('#wh-add').onclick = () => { panel.classList.toggle('hidden'); if (!panel.classList.contains('hidden')) input.focus(); };
+  const add = async m => {
+    if (!m || seen.has(m.Id)) return;
+    try { await call('POST', `/api/users/${id}/watched`, { ItemId: m.Id, Date: date.value || null }); }
+    catch (err) { toast(err.message); return; }
+    toast(`${m.Title}: watched`);
+    openUser(id, name, 'history');
+  };
+  const paint = () => {
+    results.innerHTML = found.map((m, i) => `<button class="result ${i === sel ? 'sel' : ''}" data-i="${i}" ${seen.has(m.Id) ? 'disabled' : ''}>${poster(m.Id, m.Title)}
+      <div class="what"><div>${esc(m.Title)} <span class="y" style="color:var(--faint)">${m.Year ?? ''}</span></div></div>
+      <span class="why">${seen.has(m.Id) ? 'already watched' : ''}</span></button>`).join('');
+    checkPosters(results);
+    $$('.result', results).forEach(b => b.onclick = () => add(found[Number(b.dataset.i)]));
+  };
+  input.oninput = () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (!q) { found = []; paint(); return; }
+    timer = setTimeout(async () => {
+      const r = await call('GET', '/api/movies?' + new URLSearchParams({ q, take: 12, kind: 'movie' }));
+      if (input.value.trim() !== q) return;
+      found = r.Items; sel = Math.max(0, found.findIndex(m => !seen.has(m.Id))); paint();
+      if (!found.length) results.innerHTML = '<div class="note" style="padding:10px 12px">Nothing in the library matches.</div>';
+    }, 180);
+  };
+  input.onkeydown = e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, Math.min(found.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1))); paint(); }
+    else if (e.key === 'Enter') { e.preventDefault(); add(found[sel]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); panel.classList.add('hidden'); }
+  };
+  $$('.wh-rm', $('#d-body')).forEach(b => b.onclick = async () => {
+    if (!confirm(`Mark ${b.dataset.title} as not watched by ${name}? This changes it in Jellyfin too.`)) return;
+    try { await call('DELETE', `/api/users/${id}/watched/${b.dataset.id}`); } catch (err) { toast(err.message); return; }
+    toast(`${b.dataset.title}: not watched`);
+    openUser(id, name, 'history');
+  });
 }
 // ---------- editing someone's rows ----------
 const icon = {
