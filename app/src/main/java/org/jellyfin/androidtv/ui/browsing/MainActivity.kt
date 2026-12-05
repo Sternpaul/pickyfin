@@ -88,7 +88,7 @@ class MainActivity : FragmentActivity() {
 		interactionTrackerViewModel.activityPaused = false
 
 		// Pickyfin: offer new versions of this app, every time the app is opened
-		org.jellyfin.androidtv.pickyfin.Updater.checkOnOpen(this, lifecycleScope)
+		org.jellyfin.androidtv.pickyfin.Updater.checkOnOpen(this)
 	}
 
 	private fun validateAuthentication(): Boolean {
