@@ -8,6 +8,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.pickyfin.PickyfinUpdateButton
 import org.jellyfin.androidtv.ui.base.Icon
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.base.list.ListButton
@@ -46,6 +47,9 @@ fun SettingsAboutScreen(launchedFromLogin: Boolean = false) {
 				modifier = Modifier.focusKey("version")
 			)
 		}
+
+		// Pickyfin: check for a newer Pickyfin right here, next to the installed version
+		if (!launchedFromLogin) item { PickyfinUpdateButton() }
 
 		item {
 			val heading = stringResource(R.string.pref_device_model)

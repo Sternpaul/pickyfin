@@ -23,12 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import org.jellyfin.androidtv.pickyfin.PickyfinScores
 import org.jellyfin.androidtv.pickyfin.PickyfinServerStore
-import org.jellyfin.androidtv.pickyfin.Updater
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.unit.dp
-import org.jellyfin.androidtv.BuildConfig
-import org.jellyfin.androidtv.ui.base.CircularProgressIndicator
+import org.jellyfin.androidtv.pickyfin.PickyfinUpdateButton
 import org.koin.compose.koinInject
 
 @Composable
@@ -93,7 +88,7 @@ fun SettingsMainScreen() {
 
 		item { PickyfinServerButton() }
 
-		if (Updater.enabled) item { PickyfinUpdateButton() }
+		item { PickyfinUpdateButton() }
 
 		item {
 			ListButton(
@@ -148,32 +143,5 @@ private fun PickyfinServerButton() {
 				.setNegativeButton(android.R.string.cancel, null)
 				.show()
 		},
-	)
-}
-
-/** Checks GitHub for a newer Pickyfin right away; an update opens the update dialog. */
-@Composable
-private fun PickyfinUpdateButton() {
-	val context = LocalContext.current
-	val status by Updater.status.collectAsState()
-
-	ListButton(
-		leadingContent = {
-			if (status == Updater.Status.Checking) CircularProgressIndicator(modifier = Modifier.size(20.dp))
-			else Icon(painterResource(R.drawable.ic_download), contentDescription = null)
-		},
-		headingContent = { Text(stringResource(R.string.pickyfin_update_check_title)) },
-		captionContent = {
-			Text(
-				when (val current = status) {
-					Updater.Status.Idle -> stringResource(R.string.pickyfin_update_check_version, BuildConfig.VERSION_NAME)
-					Updater.Status.Checking -> stringResource(R.string.pickyfin_update_checking)
-					Updater.Status.UpToDate -> stringResource(R.string.pickyfin_update_up_to_date, BuildConfig.VERSION_NAME)
-					is Updater.Status.Available -> stringResource(R.string.pickyfin_update_available, current.version)
-					is Updater.Status.Failed -> current.message
-				}
-			)
-		},
-		onClick = { Updater.checkNow(context) },
 	)
 }

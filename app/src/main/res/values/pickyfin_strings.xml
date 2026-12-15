@@ -39,6 +39,7 @@
     <string name="pickyfin_update_checking">Checking for updates…</string>
     <string name="pickyfin_update_up_to_date">Pickyfin is up to date (%1$s)</string>
     <string name="pickyfin_update_available">Version %1$s is available</string>
+    <string name="pickyfin_update_unavailable">Installed: %1$s. This build can\'t update itself: install a release from GitHub to get updates.</string>
     <string name="pickyfin_update_check_failed">Could not check for updates. Please retry.</string>
     <string name="pickyfin_home_show_playlists">Show Playlists on home</string>
     <string name="pickyfin_home_show_playlists_description">Shows the Playlists library in the My media row</string>
