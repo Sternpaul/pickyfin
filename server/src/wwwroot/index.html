@@ -260,6 +260,29 @@
   .person.off .person-body { display: none; }
   .field-label { font-weight: 600; font-size: 14px; margin-bottom: 8px; display: block; }
   .understood { margin-top: 12px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .understood .tags { flex: 1; min-width: 0; }
+  button.tag { background: none; font: inherit; font-size: 12.5px; cursor: pointer; }
+  button.tag:hover { border-color: var(--text); color: var(--text); }
+  .tag.s-strong { color: var(--text); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .tag.s-weak { opacity: .6; border-style: dashed; }
+  .tag.s-less { color: var(--avoid); border-style: dashed; }
+  .tag.s-avoid { color: var(--avoid); border-color: currentColor; text-decoration: line-through; text-decoration-thickness: 1px; }
+  .tag.mine::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); margin-left: 2px; }
+  .tag-undo { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 1px 2px; }
+  .tag-undo:hover { color: var(--text); }
+  #tag-menu { border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--text); padding: 4px; min-width: 170px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  #tag-menu .tm-title { font-size: 12px; color: var(--muted); padding: 4px 8px 6px; }
+  #tag-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 4px; color: inherit; font: inherit; font-size: 13.5px; padding: 6px 8px; cursor: pointer; }
+  #tag-menu button:hover, #tag-menu button:focus-visible { background: var(--raised); }
+  #tag-menu button[aria-pressed="true"] { font-weight: 650; }
+  #tag-menu button[aria-pressed="true"]::after { content: " ✓" / ""; color: var(--accent); }
+  #tag-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  @supports (position-area: block-end) {
+    #tag-menu { inset: auto; margin: 4px 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; }
+  }
+  @supports not (position-area: block-end) {
+    #tag-menu { position: fixed; inset: auto; margin: 0; }
+  }
   .side { display: flex; flex-direction: column; gap: 20px; }
   .last { font-size: 13px; color: var(--muted); border-left: 2px solid var(--line); padding-left: 12px; }
   .others { margin-top: 36px; }
@@ -2400,8 +2423,7 @@ async function openUser(id, name, tab = 'letterboxd') {
     <div data-tab="rows" class="hidden" id="rows-edit"></div>
     <div data-tab="brief" class="hidden">
       ${d.BriefTags ? `<p class="note" style="margin-top:0">How the AI translated what you wrote into the vocabulary it uses for movies.</p>
-        <div class="edit-row"><label class="field-label">Likes</label>${tagList([...(d.BriefTags.Subcategories || []), ...(d.BriefTags.Moods || [])])}</div>
-        ${[...(d.BriefTags.AvoidSubcategories || []), ...(d.BriefTags.AvoidMoods || [])].length ? `<div class="edit-row"><label class="field-label">Avoids</label>${tagList([...(d.BriefTags.AvoidSubcategories || []), ...(d.BriefTags.AvoidMoods || [])], true)}</div>` : ''}
+        <div class="edit-row"><label class="field-label">Tags</label>${chipsHtml(d.BriefTags, false)}<div class="note">Strong tags count most, dashed ones a little; "less" lowers a film's score, struck-through ones are never picked. Change them on the person's card.</div></div>
         ${d.BriefTags.Themes?.length ? `<div class="edit-row"><label class="field-label">Themes</label>${tagList(d.BriefTags.Themes)}</div>` : ''}
         ${d.BriefTags.Keywords?.length ? `<div class="edit-row"><label class="field-label">Keywords</label>${tagList(d.BriefTags.Keywords)}</div>` : ''}`
         : '<p class="empty">Nothing written yet, or not read by the AI yet.</p>'}
@@ -2592,6 +2614,90 @@ function rowsEditor(d, userId) {
 }
 
 const tagList = (list, avoid = false) => `<div class="tags">${list.map(t => `<span class="tag ${avoid ? 'avoid' : ''}">${esc(t)}</span>`).join('')}</div>`;
+// What the AI read from a description, as chips: likes by weight, where from, less of, never
+const languageName = (() => { try { const d = new Intl.DisplayNames(['en'], { type: 'language' }); return c => d.of(c) || c; } catch { return c => c; } })();
+const TAG_STATES = { strong: 'Matters most', normal: 'Normal', weak: 'Only a little', less: 'Less of it', avoid: 'Never', off: 'Remove' };
+function briefChips(t) {
+  if (!t) return [];
+  const w = t.Weights || {}, mine = t.Adjusted || {};
+  const weight = tag => { const k = Object.keys(w).find(x => x.toLowerCase() === tag.toLowerCase()); return k ? w[k] : 2; };
+  const state = tag => ({ 3: 'strong', 2: 'normal', 1: 'weak' })[weight(tag)] || 'normal';
+  const isMine = tag => Object.keys(mine).some(x => x.toLowerCase() === tag.toLowerCase());
+  const like = (list, kind, label = x => x) => (list || []).map(tag => ({ tag, kind, label: label(tag), state: state(tag), mine: isMine(tag) }));
+  const likes = [...like(t.Subcategories, 'tag'), ...like(t.Moods, 'tag')].sort((a, b) => weight(b.tag) - weight(a.tag));
+  const origin = [...like(t.Countries, 'origin', c => 'from ' + c), ...like(t.Languages, 'origin', c => 'in ' + languageName(c))]
+    .sort((a, b) => weight(b.tag) - weight(a.tag));
+  const other = (list, st, prefix = '') => (list || []).map(tag => ({ tag, kind: 'tag', label: prefix + tag, state: st, mine: isMine(tag) }));
+  return [...likes, ...origin, ...other([...(t.LessSubcategories || []), ...(t.LessMoods || [])], 'less', 'less '), ...other([...(t.AvoidSubcategories || []), ...(t.AvoidMoods || [])], 'avoid')];
+}
+function chipsHtml(t, interactive) {
+  const chips = briefChips(t);
+  const one = c => interactive
+    ? `<button type="button" class="tag s-${c.state}${c.mine ? ' mine' : ''}" data-tag="${esc(c.tag)}" data-kind="${c.kind}" data-state="${c.state}" title="${esc(TAG_STATES[c.state])}${c.mine ? ' (changed by you)' : ''}. Click to change.">${esc(c.label)}</button>`
+    : `<span class="tag s-${c.state}" title="${esc(TAG_STATES[c.state])}">${esc(c.label)}</span>`;
+  const undo = interactive && Object.keys(t.Adjusted || {}).length ? `<button type="button" class="tag-undo" title="Back to how the AI read the description">Undo my changes</button>` : '';
+  return `<div class="tags">${chips.map(one).join('')}${undo}</div>`;
+}
+// One menu for every chip: opened beside the chip clicked
+let tagMenuFor = null;
+function tagMenu() {
+  let menu = $('#tag-menu');
+  if (menu) return menu;
+  menu = document.createElement('div');
+  menu.id = 'tag-menu';
+  menu.setAttribute('popover', 'auto');
+  document.body.append(menu);
+  menu.addEventListener('toggle', e => {
+    if (e.newState === 'open') {
+      if (!CSS.supports('position-area: block-end') && tagMenuFor) {
+        const r = tagMenuFor.chip.getBoundingClientRect(), m = menu.getBoundingClientRect();
+        menu.style.left = Math.max(8, Math.min(r.left, innerWidth - m.width - 8)) + 'px';
+        menu.style.top = (r.bottom + 4 + m.height > innerHeight ? r.top - 4 - m.height : r.bottom + 4) + 'px';
+      }
+      if (tagMenuFor?.keyboard) menu.querySelector('button')?.focus();
+    }
+  });
+  menu.addEventListener('keydown', e => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const items = [...menu.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+    e.preventDefault(); items[next].focus();
+  });
+  menu.addEventListener('click', async e => {
+    const b = e.target.closest('button[data-to]');
+    if (!b || !tagMenuFor) return;
+    const { chip, userId, done } = tagMenuFor;
+    menu.hidePopover();
+    chip.focus({ focusVisible: false });
+    try {
+      const to = b.dataset.to === 'ai' ? null : b.dataset.to;
+      done(await call('POST', `/api/users/${userId}/tag`, { tag: chip.dataset.tag, state: to }));
+      toast('Changed. New picks in a moment.');
+    } catch (err) { toast(err.message); }
+  });
+  return menu;
+}
+function openTagMenu(chip, userId, done, keyboard) {
+  const menu = tagMenu();
+  const states = chip.dataset.kind === 'origin' ? ['strong', 'normal', 'weak', 'off'] : ['strong', 'normal', 'weak', 'less', 'avoid', 'off'];
+  menu.innerHTML = `<div class="tm-title">${esc(chip.textContent)}</div>`
+    + states.map(st => `${st === 'less' || st === 'off' ? '<hr aria-hidden="true">' : ''}<button type="button" data-to="${st}" aria-pressed="${chip.dataset.state === st}">${TAG_STATES[st]}</button>`).join('')
+    + (chip.classList.contains('mine') ? `<hr aria-hidden="true"><button type="button" data-to="ai">As the AI read it</button>` : '');
+  tagMenuFor = { chip, userId, done, keyboard };
+  if (menu.matches(':popover-open')) menu.hidePopover();
+  menu.showPopover({ source: chip });
+}
+// Chips in a box: click to change one, or undo all changes
+function wireChips(box, userId, done) {
+  box.addEventListener('click', async e => {
+    const chip = e.target.closest('button.tag[data-tag]');
+    if (chip) { openTagMenu(chip, userId, done, e.detail === 0); return; }
+    if (e.target.closest('.tag-undo')) {
+      try { done(await call('POST', `/api/users/${userId}/tag`, { tag: null, state: null })); toast('Back to how the AI read it.'); }
+      catch (err) { toast(err.message); }
+    }
+  });
+}
 function listTable(title, films, watched) {
   if (!films.length) return '';
   const inLib = films.filter(f => f.ItemId).length;
@@ -2633,9 +2739,6 @@ function personState(u) {
 }
 function personRow(u) {
   const from = u.CountHistoryFrom ? u.CountHistoryFrom.slice(0, 10) : '';
-  const t = u.BriefTags;
-  const likes = t ? [...(t.Subcategories || []), ...(t.Moods || [])] : [];
-  const avoids = t ? [...(t.AvoidSubcategories || []), ...(t.AvoidMoods || [])] : [];
   const el = document.createElement('div');
   el.className = 'person' + (u.Enabled ? '' : ' off');
   el.innerHTML = `
@@ -2648,7 +2751,7 @@ function personRow(u) {
       <div>
         <label class="field-label">What does ${esc(u.Name)} like?</label>
         <textarea class="brief" placeholder="Loves slow-burn Korean thrillers and heist films, lately into 70s sci-fi. No musicals, nothing too gory.">${esc(u.Brief)}</textarea>
-        ${likes.length + avoids.length ? `<div class="understood"><span class="label">Understood as</span>${tagList(likes)}${avoids.length ? tagList(avoids, true) : ''}</div>` : ''}
+        <div class="understood-box"></div>
         <div class="actions">
           <button class="btn primary save">Save</button>
           <button class="btn refresh">Pick again now</button>
@@ -2667,6 +2770,13 @@ function personRow(u) {
         ${u.LastResult ? `<div class="last">${esc(u.LastResult)}</div>` : ''}
       </div>
     </div>`;
+  const understood = $('.understood-box', el);
+  const showUnderstood = () => {
+    understood.innerHTML = briefChips(u.BriefTags).length
+      ? `<div class="understood"><span class="label" title="Click a tag to say how much it counts">Understood as</span>${chipsHtml(u.BriefTags, true)}</div>` : '';
+  };
+  showUnderstood();
+  wireChips(understood, u.UserId, tags => { u.BriefTags = tags; showUnderstood(); });
   seg($('.hist', el), from ? 'from' : 'all', v => $('.from', el).classList.toggle('hidden', v !== 'from'));
   const cardState = () => JSON.stringify([$('.brief', el).value, segValue($('.hist', el)), segValue($('.hist', el)) === 'from' ? $('.from', el).value : '']);
   let savedState = cardState();

@@ -213,6 +213,7 @@ public sealed class Database
         AddColumn("Movies", "CollectionName", "TEXT NULL");
         AddColumn("Movies", "TmdbRecs", "TEXT NULL");
         AddColumn("Movies", "DetailsFetched", "TEXT NULL");
+        AddColumn("Movies", "OriginalLanguage", "TEXT NULL");
         AddColumn("Movies", "Pacing", "TEXT NULL");
         AddColumn("Movies", "Ending", "TEXT NULL");
         AddColumn("Movies", "Occasions", "TEXT NULL");

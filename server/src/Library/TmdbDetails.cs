@@ -9,6 +9,7 @@ namespace Pickyfin.Server.Library;
 /// From TMDB, one request per film: the series it belongs to (so parts come in order)
 /// and the films TMDB's viewers liked alongside it (a crowd link between films).
 /// For a TV series: the shows liked alongside it (TV ids, linked only to series) and who created it.
+/// For both: the original language, for people who like films in a language.
 /// A batch every round; fetched again after three months, since recommendations grow.
 /// </summary>
 public sealed class TmdbDetails
@@ -33,9 +34,11 @@ public sealed class TmdbDetails
     public static void ResetPause() => _pausedUntil = null;
 
     public static bool Wanted(MovieMetadata m) =>
-        (m.TmdbId is not null || !string.IsNullOrWhiteSpace(m.ImdbId)) && (m.DetailsFetched is not { } at || DateTime.UtcNow - at > Refresh);
+        (m.TmdbId is not null || !string.IsNullOrWhiteSpace(m.ImdbId)) && (m.DetailsFetched is not { } at || DateTime.UtcNow - at > Refresh
+            // Fetched before the original language was kept: once more for it
+            || m.OriginalLanguage is null);
 
-    public sealed record Details(int? CollectionId, string? CollectionName, List<int> Recommendations, List<string>? CreatedBy = null);
+    public sealed record Details(int? CollectionId, string? CollectionName, List<int> Recommendations, List<string>? CreatedBy = null, string? OriginalLanguage = null);
 
     /// <summary>Reads TMDB's /movie/{id} or /tv/{id} ?append_to_response=recommendations answer.</summary>
     public static Details Parse(JsonElement root)
@@ -58,7 +61,9 @@ public sealed class TmdbDetails
             foreach (var person in cb.EnumerateArray())
                 if (person.TryGetProperty("name", out var pn) && pn.ValueKind == JsonValueKind.String && pn.GetString() is { Length: > 0 } name && !createdBy.Contains(name))
                     createdBy.Add(name);
-        return new Details(collectionId, collectionName, recs.Take(20).ToList(), createdBy.Count > 0 ? createdBy.Take(3).ToList() : null);
+        var language = root.TryGetProperty("original_language", out var ol) && ol.ValueKind == JsonValueKind.String
+            ? Curation.Origins.Language(ol.GetString()) : null;
+        return new Details(collectionId, collectionName, recs.Take(20).ToList(), createdBy.Count > 0 ? createdBy.Take(3).ToList() : null, language);
     }
 
     public async Task RunAsync(CancellationToken cancellationToken)
@@ -120,6 +125,7 @@ public sealed class TmdbDetails
                         .SetProperty(m => m.TmdbRecs, recs)
                         // A series' creators stand where a film's director does
                         .SetProperty(m => m.Director, m => details.CreatedBy != null ? string.Join(", ", details.CreatedBy) : m.Director)
+                        .SetProperty(m => m.OriginalLanguage, details.OriginalLanguage ?? "")
                         .SetProperty(m => m.DetailsFetched, DateTime.UtcNow), cancellationToken);
                 done++;
             }

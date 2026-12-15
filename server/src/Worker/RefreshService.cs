@@ -368,7 +368,7 @@ public sealed class RefreshService : BackgroundService
         var lastPlayed = await _jellyfin.GetLastPlayedAsync(user.UserId, cancellationToken);
         var briefChanged = (user.Brief ?? "") != (user.BriefProfileFor ?? "")
             // Descriptions read before the newer fields (running time, endings, what they want in plain words) are read once more
-            || (!string.IsNullOrWhiteSpace(user.Brief) && Curation.BriefProfile.FromJson(user.BriefProfile) is { LookingFor: null } or { SeriesKinds: null });
+            || (!string.IsNullOrWhiteSpace(user.Brief) && Curation.BriefProfile.FromJson(user.BriefProfile) is { LookingFor: null } or { SeriesKinds: null } or { Version: < Curation.BriefProfile.CurrentVersion });
         var newWatch = lastPlayed is not null && lastPlayed != user.LastSeenPlay;
         var stale = user.LastRefresh is null || DateTime.UtcNow - user.LastRefresh > TimeSpan.FromHours(Math.Max(1, ServerSettings.Current.RefreshHours));
 
@@ -403,7 +403,10 @@ public sealed class RefreshService : BackgroundService
         var profile = BriefProfile.FromJson(user.BriefProfile);
         if (briefChanged)
         {
+            // The admin's own changes to the tags stay when the description is read again
+            var adjusted = profile?.Adjusted;
             profile = string.IsNullOrWhiteSpace(user.Brief) ? null : await _briefs.InterpretAsync(user.Brief, cancellationToken);
+            if (profile is not null && adjusted is { Count: > 0 }) profile.Adjusted = adjusted;
             await UpdateAsync(user.UserId, u =>
             {
                 u.BriefProfile = profile?.ToJson();
@@ -411,7 +414,7 @@ public sealed class RefreshService : BackgroundService
             }, cancellationToken);
         }
 
-        var result = await _curator.CurateAsync(user, profile, cancellationToken);
+        var result = await _curator.CurateAsync(user, profile?.Effective(), cancellationToken);
         var rows = result.Rows.ToList();
         if (await WatchlistRowAsync(user, cancellationToken) is { } watchlist) rows.Add(watchlist);
         await _writer.WriteAsync(user.UserId, rows, cancellationToken);

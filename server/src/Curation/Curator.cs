@@ -139,8 +139,9 @@ public sealed class Curator
         var meaningWeight = meaning.Any ? Math.Clamp(Settings.MeaningWeight, 0, 100) / 100.0 : 0;
         double Similar(MovieMetadata a, MovieMetadata b) =>
             Meaning.Blend(_similarity.CalculateSimilarity(a, b), meaningWeight > 0 ? meaning.Score(a.ItemId, b.ItemId) : null, meaningWeight);
+        // "Less action" lowers the fit, so it weighs as much as the description does against their history
         double BriefFit(MovieMetadata m) =>
-            brief is null ? 0 : Meaning.Blend(BriefScore(m, brief), meaningWeight > 0 ? meaning.BriefScore(user.UserId, m.ItemId) : null, meaningWeight);
+            brief is null ? 0 : Meaning.Blend(BriefScore(m, brief), meaningWeight > 0 ? meaning.BriefScore(user.UserId, m.ItemId) : null, meaningWeight) - LessPenalty(m, brief);
 
         // 2. Shortlist
         var recentHistory = counted.Take(30).ToList();
@@ -410,38 +411,73 @@ public sealed class Curator
         // A series' running time is one episode's: the limit is for films
         || (!movie.IsSeries && brief.MaxMinutes is { } max && movie.Minutes is { } minutes && minutes > max + 5);
 
-    /// <summary>How well a movie fits the brief, 0..1.</summary>
+    private static double Position(int i) => i == 0 ? 1.0 : i == 1 ? 0.75 : 0.6;
+
+    /// <summary>How well a movie fits the brief, 0..1. Each liked tag counts by its weight, relative to the heaviest one.</summary>
     internal static double BriefScore(MovieMetadata movie, BriefProfile brief)
     {
+        var same = StringComparer.OrdinalIgnoreCase;
+        double top = brief.TopWeight;
         double subcategory = 0;
         var subs = movie.SubcategorySet.Items;
         for (var i = 0; i < subs.Count; i++)
         {
-            if (!brief.Subcategories.Contains(subs[i], StringComparer.OrdinalIgnoreCase)) continue;
-            subcategory = Math.Max(subcategory, i == 0 ? 1.0 : i == 1 ? 0.75 : 0.6);
+            if (!brief.Subcategories.Contains(subs[i], same)) continue;
+            subcategory = Math.Max(subcategory, Position(i) * brief.WeightOf(subs[i]) / top);
         }
 
-        var moodHits = movie.MoodSet.Items.Count(m => brief.Moods.Contains(m, StringComparer.OrdinalIgnoreCase));
-        var mood = brief.Moods.Count == 0 ? 0 : Math.Min(1.0, moodHits / (double)Math.Min(2, brief.Moods.Count));
+        // Moods: the weights of the moods it has, against the two heaviest moods they want
+        var moodWanted = brief.Moods.Select(brief.WeightOf).OrderByDescending(w => w).Take(2).Sum();
+        var moodHits = movie.MoodSet.Items.Where(m => brief.Moods.Contains(m, same)).Sum(brief.WeightOf);
+        var mood = moodWanted == 0 ? 0 : Math.Min(1.0, moodHits / (double)moodWanted);
 
         var themeHits = movie.ThemeSet.Items.Count(t => brief.Themes.Any(b => t.Contains(b, StringComparison.OrdinalIgnoreCase) || b.Contains(t, StringComparison.OrdinalIgnoreCase)));
         var theme = Math.Min(1.0, themeHits / 2.0);
 
         // Keywords also match what it's based on and where and when it's set ("japan", "1970s", "true story")
         var facts = $"{movie.BasedOn} {movie.SettingEra} {movie.SettingPlace} {movie.Countries}".ToLowerInvariant();
-        var keywordHits = movie.KeywordSet.Items.Count(k => brief.Keywords.Contains(k, StringComparer.OrdinalIgnoreCase))
+        var keywordHits = movie.KeywordSet.Items.Count(k => brief.Keywords.Contains(k, same))
             + brief.Keywords.Count(k => k.Length > 2 && facts.Contains(k.ToLowerInvariant()));
         var keyword = Math.Min(1.0, keywordHits / 2.0);
 
+        // Where it's from: its original language, or a country it was made in (the first one most)
+        var wantsOrigin = brief.Countries.Count + brief.Languages.Count > 0;
+        double origin = 0;
+        if (wantsOrigin)
+        {
+            var countries = BecauseRow.Countries(movie);
+            for (var i = 0; i < countries.Count; i++)
+                if (brief.Countries.FirstOrDefault(c => same.Equals(c, countries[i])) is { } country)
+                    origin = Math.Max(origin, (i == 0 ? 1.0 : 0.6) * brief.WeightOf(country) / top);
+            if (Origins.Language(movie.OriginalLanguage) is { } language && brief.Languages.Contains(language, same))
+                origin = Math.Max(origin, brief.WeightOf(language) / top);
+        }
+
         // Small extras: the pacing and occasion they asked for, and Oscars when they like award winners
         var extra = 0.0;
-        if (movie.Pacing is { } pace && brief.Pacing.Contains(pace, StringComparer.OrdinalIgnoreCase)) extra += 0.05;
-        if (brief.Occasions.Count > 0 && movie.OccasionList.Any(o => brief.Occasions.Contains(o, StringComparer.OrdinalIgnoreCase))) extra += 0.05;
+        if (movie.Pacing is { } pace && brief.Pacing.Contains(pace, same)) extra += 0.05;
+        if (brief.Occasions.Count > 0 && movie.OccasionList.Any(o => brief.Occasions.Contains(o, same))) extra += 0.05;
         if (brief.Awarded) extra += movie.OscarWins > 0 ? 0.08 : movie.OscarNominations > 0 ? 0.04 : 0;
         // A series of a kind they asked for (sitcoms, procedurals…)
-        if (movie.IsSeries && brief.SeriesKinds is { Count: > 0 } kinds && movie.SeriesKindSet.Items.Any(k => kinds.Contains(k, StringComparer.OrdinalIgnoreCase))) extra += 0.15;
+        if (movie.IsSeries && brief.SeriesKinds is { Count: > 0 } kinds && movie.SeriesKindSet.Items.Any(k => kinds.Contains(k, same))) extra += 0.15;
 
-        return Math.Min(1.0, subcategory * 0.5 + mood * 0.25 + theme * 0.15 + keyword * 0.10 + extra);
+        var fit = wantsOrigin
+            ? subcategory * 0.42 + mood * 0.22 + theme * 0.12 + keyword * 0.06 + origin * 0.18
+            : subcategory * 0.5 + mood * 0.25 + theme * 0.15 + keyword * 0.10;
+        return Math.Min(1.0, fit + extra);
+    }
+
+    /// <summary>What they want less of ("less action"): taken off the fit, up to 0.35. Unlike avoids, the film stays.</summary>
+    internal static double LessPenalty(MovieMetadata movie, BriefProfile brief)
+    {
+        if (brief.LessSubcategories.Count + brief.LessMoods.Count == 0) return 0;
+        var same = StringComparer.OrdinalIgnoreCase;
+        double penalty = 0;
+        var subs = movie.SubcategorySet.Items;
+        for (var i = 0; i < subs.Count; i++)
+            if (brief.LessSubcategories.Contains(subs[i], same)) penalty = Math.Max(penalty, 0.25 * Position(i));
+        penalty += 0.08 * movie.MoodSet.Items.Count(m => brief.LessMoods.Contains(m, same));
+        return Math.Min(0.35, penalty);
     }
 
     /// <param name="history">What they watched, each with how much it counts (a film 1, a series up to 1).</param>
@@ -545,6 +581,15 @@ public sealed class Curator
         prompt.AppendLine();
         prompt.AppendLine("About the viewer (written by the person who runs the media server; the most important signal):");
         prompt.AppendLine(string.IsNullOrWhiteSpace(user.Brief) ? "(nothing written)" : user.Brief.Trim());
+        if (brief is not null)
+        {
+            var strong = brief.Subcategories.Concat(brief.Moods).Concat(brief.Countries).Where(t => brief.WeightOf(t) == BriefProfile.Strong).ToList();
+            var weak = brief.Subcategories.Concat(brief.Moods).Where(t => brief.WeightOf(t) == BriefProfile.Weak).ToList();
+            var less = brief.LessSubcategories.Concat(brief.LessMoods).ToList();
+            if (strong.Count > 0) prompt.AppendLine($"Matters most: {string.Join(", ", strong)}.");
+            if (weak.Count > 0) prompt.AppendLine($"Only a little: {string.Join(", ", weak)}.");
+            if (less.Count > 0) prompt.AppendLine($"Fewer of these (fine now and then): {string.Join(", ", less)}.");
+        }
         prompt.AppendLine();
         prompt.AppendLine(history.Count == 0
             ? "Recently finished: nothing yet."

@@ -99,6 +99,8 @@ namespace Pickyfin.Server.Data.Models
         /// <summary>JSON array of TMDB ids TMDB recommends with this film.</summary>
         public string? TmdbRecs { get; set; }
         public DateTime? DetailsFetched { get; set; }
+        /// <summary>TMDB's original language, ISO 639-1 ("de"); "" when TMDB doesn't know the title, null before it was asked.</summary>
+        public string? OriginalLanguage { get; set; }
         /// <summary>slow, steady or fast.</summary>
         public string? Pacing { get; set; }
         /// <summary>How it leaves you: happy, bittersweet, open or bleak.</summary>

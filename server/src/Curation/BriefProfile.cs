@@ -29,7 +29,35 @@ public sealed class BriefProfile
     /// <summary>What they want to watch, in one or two plain sentences, positives only (for matching by meaning).</summary>
     public string? LookingFor { get; set; }
 
-    public bool IsEmpty => Subcategories.Count == 0 && Moods.Count == 0 && Themes.Count == 0 && Keywords.Count == 0;
+    /// <summary>"Less action": these lower a film's score but don't rule it out (unlike the Avoid lists).</summary>
+    public List<string> LessSubcategories { get; set; } = new();
+    public List<string> LessMoods { get; set; } = new();
+    /// <summary>Countries they like films from, as Jellyfin names them ("Germany", "Sweden").</summary>
+    public List<string> Countries { get; set; } = new();
+    /// <summary>Original languages they like, ISO 639-1 ("de", "sv").</summary>
+    public List<string> Languages { get; set; } = new();
+    /// <summary>How much each liked tag, country and language counts: 3 strong, 2 normal, 1 weak. Missing = 2.</summary>
+    public Dictionary<string, int> Weights { get; set; } = new();
+    /// <summary>
+    /// The admin's own changes, tag → strong, normal, weak, less, avoid or off. Kept apart from what
+    /// the AI read, so they survive the description being read again and can be undone.
+    /// </summary>
+    public Dictionary<string, string> Adjusted { get; set; } = new();
+    /// <summary>Profiles read before weights, "less" and countries existed are read once more.</summary>
+    public int Version { get; set; }
+    public const int CurrentVersion = 2;
+
+    public bool IsEmpty => Subcategories.Count == 0 && Moods.Count == 0 && Themes.Count == 0 && Keywords.Count == 0
+        && Countries.Count == 0 && Languages.Count == 0;
+
+    public const int Strong = 3, Normal = 2, Weak = 1;
+    public static readonly string[] States = { "strong", "normal", "weak", "less", "avoid", "off" };
+
+    public int WeightOf(string tag) =>
+        Weights.FirstOrDefault(w => w.Key.Equals(tag, StringComparison.OrdinalIgnoreCase)) is { Key: not null } hit ? Math.Clamp(hit.Value, Weak, Strong) : Normal;
+
+    /// <summary>The heaviest weight among the likes: weights count relative to it, so an all-normal profile scores as before.</summary>
+    public int TopWeight => Subcategories.Concat(Moods).Concat(Countries).Concat(Languages).Select(WeightOf).DefaultIfEmpty(Normal).Max();
 
     public static BriefProfile? FromJson(string? json)
     {
@@ -39,6 +67,134 @@ public sealed class BriefProfile
     }
 
     public string ToJson() => JsonSerializer.Serialize(this);
+
+    private enum Kind { Subcategory, Mood, Country, Language }
+
+    private static (Kind Kind, string Tag)? Classify(string tag)
+    {
+        if (ClassificationVocabulary.CanonicalSubcategory(tag) is { } s) return (Kind.Subcategory, s);
+        if (ClassificationVocabulary.CanonicalMood(tag) is { } m) return (Kind.Mood, m);
+        if (Origins.Language(tag) is { } l && (tag.Length <= 3 || tag.StartsWith("in ", StringComparison.OrdinalIgnoreCase))) return (Kind.Language, l);
+        return Origins.Country(tag) is { } c ? (Kind.Country, c) : null;
+    }
+
+    /// <summary>What the AI read with the admin's changes on top; this is what picks use.</summary>
+    public BriefProfile Effective()
+    {
+        var p = FromJson(ToJson())!;
+        foreach (var (raw, state) in Adjusted)
+        {
+            if (Classify(raw) is not { } found) continue;
+            var (kind, tag) = found;
+            var same = StringComparer.OrdinalIgnoreCase;
+            void Drop(List<string> list) => list.RemoveAll(t => same.Equals(t, tag));
+            var (likes, less, avoid) = kind switch
+            {
+                Kind.Subcategory => (p.Subcategories, p.LessSubcategories, p.AvoidSubcategories),
+                Kind.Mood => (p.Moods, p.LessMoods, p.AvoidMoods),
+                Kind.Country => (p.Countries, null, null),
+                _ => (p.Languages, (List<string>?)null, (List<string>?)null),
+            };
+            Drop(likes);
+            if (less is not null) Drop(less);
+            if (avoid is not null) Drop(avoid);
+            foreach (var key in p.Weights.Keys.Where(k => same.Equals(k, tag)).ToList()) p.Weights.Remove(key);
+            switch (state)
+            {
+                case "strong" or "normal" or "weak":
+                    likes.Add(tag);
+                    p.Weights[tag] = state == "strong" ? Strong : state == "weak" ? Weak : Normal;
+                    break;
+                case "less": less?.Add(tag); break;
+                case "avoid": avoid?.Add(tag); break;
+            }
+        }
+        return p;
+    }
+
+    /// <summary>Sets (or with null clears) the admin's change for one tag. False when the tag is unknown.</summary>
+    public bool Adjust(string tag, string? state)
+    {
+        if (Classify(tag) is not { } found) return false;
+        if (state is not null && !States.Contains(state)) return false;
+        // Countries and languages are only liked more or less, never avoided
+        if (found.Kind is Kind.Country or Kind.Language && state is "less" or "avoid") return false;
+        foreach (var key in Adjusted.Keys.Where(k => Classify(k)?.Tag.Equals(found.Tag, StringComparison.OrdinalIgnoreCase) == true).ToList())
+            Adjusted.Remove(key);
+        if (state is not null) Adjusted[found.Tag] = state;
+        return true;
+    }
+
+    /// <summary>A tag can only be one thing: liked wins over "less", "less" over avoided, as the AI sometimes lists both.</summary>
+    internal void Tidy()
+    {
+        var same = StringComparer.OrdinalIgnoreCase;
+        LessSubcategories.RemoveAll(t => Subcategories.Contains(t, same));
+        LessMoods.RemoveAll(t => Moods.Contains(t, same));
+        AvoidSubcategories.RemoveAll(t => Subcategories.Contains(t, same) || LessSubcategories.Contains(t, same));
+        AvoidMoods.RemoveAll(t => Moods.Contains(t, same) || LessMoods.Contains(t, same));
+        var liked = Subcategories.Concat(Moods).Concat(Countries).Concat(Languages).ToHashSet(same);
+        foreach (var key in Weights.Keys.Where(k => !liked.Contains(k)).ToList()) Weights.Remove(key);
+    }
+}
+
+/// <summary>Countries and languages in the form the library has them: Jellyfin's country names, TMDB's language codes.</summary>
+public static class Origins
+{
+    private static readonly Dictionary<string, string> CountryAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["usa"] = "United States of America", ["us"] = "United States of America", ["united states"] = "United States of America", ["america"] = "United States of America",
+        ["uk"] = "United Kingdom", ["britain"] = "United Kingdom", ["great britain"] = "United Kingdom", ["england"] = "United Kingdom",
+        ["south korea"] = "South Korea", ["korea"] = "South Korea", ["czechia"] = "Czech Republic", ["holland"] = "Netherlands",
+        ["german"] = "Germany", ["french"] = "France", ["italian"] = "Italy", ["spanish"] = "Spain", ["swedish"] = "Sweden", ["danish"] = "Denmark",
+        ["norwegian"] = "Norway", ["finnish"] = "Finland", ["icelandic"] = "Iceland", ["japanese"] = "Japan", ["korean"] = "South Korea",
+        ["chinese"] = "China", ["polish"] = "Poland", ["greek"] = "Greece", ["austrian"] = "Austria", ["swiss"] = "Switzerland",
+        ["dutch"] = "Netherlands", ["belgian"] = "Belgium", ["irish"] = "Ireland", ["british"] = "United Kingdom", ["american"] = "United States of America",
+        ["romanian"] = "Romania", ["iranian"] = "Iran", ["turkish"] = "Turkey", ["mexican"] = "Mexico", ["brazilian"] = "Brazil", ["argentinian"] = "Argentina",
+        ["indian"] = "India", ["russian"] = "Russia", ["hungarian"] = "Hungary", ["portuguese"] = "Portugal", ["canadian"] = "Canada", ["australian"] = "Australia",
+    };
+
+    /// <summary>Regions the AI might name, as the countries in them.</summary>
+    private static readonly Dictionary<string, string[]> Regions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["scandinavia"] = new[] { "Sweden", "Denmark", "Norway" },
+        ["scandinavian"] = new[] { "Sweden", "Denmark", "Norway" },
+        ["nordic"] = new[] { "Sweden", "Denmark", "Norway", "Finland", "Iceland" },
+        ["nordic countries"] = new[] { "Sweden", "Denmark", "Norway", "Finland", "Iceland" },
+        ["benelux"] = new[] { "Belgium", "Netherlands", "Luxembourg" },
+    };
+
+    private static readonly Dictionary<string, string> LanguageNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["german"] = "de", ["english"] = "en", ["french"] = "fr", ["italian"] = "it", ["spanish"] = "es", ["swedish"] = "sv", ["danish"] = "da",
+        ["norwegian"] = "no", ["finnish"] = "fi", ["icelandic"] = "is", ["japanese"] = "ja", ["korean"] = "ko", ["chinese"] = "zh", ["mandarin"] = "zh",
+        ["cantonese"] = "cn", ["polish"] = "pl", ["greek"] = "el", ["dutch"] = "nl", ["portuguese"] = "pt", ["russian"] = "ru", ["romanian"] = "ro",
+        ["persian"] = "fa", ["farsi"] = "fa", ["turkish"] = "tr", ["hindi"] = "hi", ["hungarian"] = "hu", ["czech"] = "cs", ["arabic"] = "ar", ["hebrew"] = "he",
+    };
+
+    /// <summary>A country, or null; regions give several (see <see cref="Countries"/>).</summary>
+    public static string? Country(string? raw)
+    {
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length < 2 || Regions.ContainsKey(text)) return null;
+        if (CountryAliases.TryGetValue(text, out var alias)) return alias;
+        return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => w is "of" or "and" or "the" ? w : char.ToUpperInvariant(w[0]) + w[1..]));
+    }
+
+    public static IEnumerable<string> Countries(string raw) =>
+        Regions.TryGetValue(raw.Trim(), out var many) ? many : Country(raw) is { } one ? new[] { one } : Array.Empty<string>();
+
+    /// <summary>A two-letter code; Norwegian's variants are one language here, as TMDB mixes them.</summary>
+    public static string? Language(string? raw)
+    {
+        var text = raw?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text.StartsWith("in ")) text = text[3..].Trim();
+        if (LanguageNames.TryGetValue(text, out var code)) return code;
+        if (text.Length != 2 || !text.All(char.IsAsciiLetterLower)) return null;
+        return text is "nb" or "nn" ? "no" : text;
+    }
 }
 
 /// <summary>Asks the AI once per brief change to map the admin's words onto the vocabulary.</summary>
@@ -68,8 +224,13 @@ Return a JSON object with:
 - ""moods"": 2 to 5 values they would enjoy, ONLY from: {Quoted(ClassificationVocabulary.Moods)}
 - ""themes"": 3 to 8 short lowercase phrases describing subjects they like (free text)
 - ""keywords"": up to 10 lowercase TMDB-style keywords (e.g. ""heist"", ""serial killer"", ""time travel"")
-- ""avoidSubcategories"": values from the same subcategory list they clearly dislike (may be empty)
-- ""avoidMoods"": values from the same mood list they clearly dislike (may be empty)
+- ""weights"": an object giving every value in ""subcategories"", ""moods"", ""countries"" and ""languages"" a weight: 3 = named or plainly meant in the description (""arthouse"" → ""Arthouse"" is 3), 2 = clearly implied, 1 = your guess at related taste (""more thinking"" → ""Psychological Thriller"" is 1)
+- ""avoidSubcategories"": values from the same subcategory list they rule out (""no musicals"", ""hates horror"") (may be empty)
+- ""avoidMoods"": values from the same mood list they rule out (may be empty)
+- ""lessSubcategories"": values from the same subcategory list they want less of but don't rule out (""less action"", ""not too much romance"") (may be empty)
+- ""lessMoods"": values from the same mood list they want less of (may be empty)
+- ""countries"": countries they like films from (may be empty), as English country names (""Germany"", ""South Korea"", ""United States of America""); a region becomes its countries (""Scandinavian"" → ""Sweden"", ""Denmark"", ""Norway"")
+- ""languages"": original languages they like (may be empty), as ISO 639-1 codes (""German"" → ""de""; ""Scandinavian"" → ""sv"", ""da"", ""no"")
 - ""avoidContent"": content they don't want to see (may be empty), ONLY from: {Quoted(ClassificationVocabulary.ContentNotes)}
 - ""maxMinutes"": the longest running time they want, in minutes, ONLY if the description limits it (""nothing over two hours"" → 120), else null
 - ""pacing"": pacing they prefer (may be empty), ONLY from: {Quoted(ClassificationVocabulary.Pacing)}
@@ -79,7 +240,8 @@ Return a JSON object with:
 - ""avoidSeriesKinds"": kinds of TV series they clearly dislike (may be empty), from the same list
 - ""awarded"": true if they like award winners or Oscar films, else false
 - ""lookingFor"": one or two plain sentences describing the films and series they would love, only what they DO want (no negatives)
-Places, eras and sources they like (""films set in Japan"", ""1970s"", ""based on true stories"") go into ""keywords"" as short lowercase words (""japan"", ""1970s"", ""true story"").
+Where films come from (""German"", ""Scandinavian"", ""Korean cinema"") goes into ""countries"" and ""languages"", usually both. Places, eras and sources they like (""films set in Japan"", ""1970s"", ""based on true stories"") go into ""keywords"" as short lowercase words (""japan"", ""1970s"", ""true story"").
+""Less X"" is a ""less"" value, never an avoid value: only what they rule out is avoided. Don't avoid or lessen a mood that the subcategories they like usually have (someone who likes psychological thrillers doesn't avoid ""tense"").
 
 Output ONLY the JSON object.";
 
@@ -107,9 +269,35 @@ Output ONLY the JSON object.";
             SeriesKinds = Canonical(Strings(root, "seriesKinds"), ClassificationVocabulary.CanonicalSeriesKind),
             AvoidSeriesKinds = Canonical(Strings(root, "avoidSeriesKinds"), ClassificationVocabulary.CanonicalSeriesKind),
             LookingFor = Value(root, "lookingFor") is { ValueKind: JsonValueKind.String } lf && lf.GetString()?.Trim() is { Length: > 0 } text ? (text.Length > 600 ? text[..600] : text) : "",
+            LessSubcategories = Canonical(Strings(root, "lessSubcategories"), ClassificationVocabulary.CanonicalSubcategory),
+            LessMoods = Canonical(Strings(root, "lessMoods"), ClassificationVocabulary.CanonicalMood),
+            Countries = Strings(root, "countries").SelectMany(Origins.Countries).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            Languages = Strings(root, "languages").Select(Origins.Language).Where(l => l is not null).Select(l => l!).Distinct().ToList(),
+            Version = BriefProfile.CurrentVersion,
         };
+        profile.Weights = ReadWeights(root, profile);
+        profile.Tidy();
         _logger.LogInformation("Brief understood as: {Subcategories} / moods {Moods}", string.Join(", ", profile.Subcategories), string.Join(", ", profile.Moods));
         return profile;
+    }
+
+    /// <summary>The AI's weights, matched to the canonical tags (a region's weight goes to each of its countries).</summary>
+    private static Dictionary<string, int> ReadWeights(JsonElement root, BriefProfile profile)
+    {
+        var weights = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (Value(root, "weights") is not { ValueKind: JsonValueKind.Object } given) return weights;
+        foreach (var property in given.EnumerateObject())
+        {
+            if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetDouble(out var raw)) continue;
+            var weight = (int)Math.Clamp(Math.Round(raw), BriefProfile.Weak, BriefProfile.Strong);
+            var name = property.Name;
+            var tags = new[] { ClassificationVocabulary.CanonicalSubcategory(name), ClassificationVocabulary.CanonicalMood(name), Origins.Language(name) }
+                .Concat(Origins.Countries(name)).Where(t => t is not null).Select(t => t!);
+            foreach (var tag in tags)
+                if (profile.Subcategories.Concat(profile.Moods).Concat(profile.Countries).Concat(profile.Languages).Contains(tag, StringComparer.OrdinalIgnoreCase))
+                    weights[tag] = Math.Max(weight, weights.GetValueOrDefault(tag));
+        }
+        return weights;
     }
 
     private static List<string> Canonical(IEnumerable<string> raw, Func<string?, string?> canonical) =>

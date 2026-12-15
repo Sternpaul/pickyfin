@@ -656,7 +656,7 @@ admin.MapGet("/users", async (Database database, CancellationToken ct) =>
         u.Name,
         u.Enabled,
         u.Brief,
-        BriefTags = BriefProfile.FromJson(u.BriefProfile),
+        BriefTags = BriefProfile.FromJson(u.BriefProfile)?.Effective(),
         u.CountHistoryFrom,
         u.LastRefresh,
         u.LastResult,
@@ -682,6 +682,22 @@ admin.MapPut("/users/{id:guid}", async (Guid id, UserUpdate update, Database dat
     if (switchedOff) await worker.SwitchOffAsync(id, ct);
     worker.Wake();
     return Results.Ok();
+});
+
+// One tag of what the AI read, changed by the admin: strong, normal, weak, less, avoid or off; null undoes the change
+admin.MapPost("/users/{id:guid}/tag", async (Guid id, TagChange change, Database database, RefreshService worker, CancellationToken ct) =>
+{
+    await using var db = database.Open();
+    var user = await db.Users.FindAsync(new object[] { id }, ct);
+    if (user is null) return Results.NotFound();
+    if (BriefProfile.FromJson(user.BriefProfile) is not { } profile) return Results.BadRequest(new { Message = "The description hasn't been read yet." });
+    if (change.Tag is null) profile.Adjusted.Clear();
+    else if (!profile.Adjust(change.Tag, change.State)) return Results.BadRequest(new { Message = $"Can't set {change.Tag} to {change.State}." });
+    user.BriefProfile = profile.ToJson();
+    user.RefreshRequested = true;
+    await db.SaveChangesAsync(ct);
+    worker.Wake();
+    return Results.Ok(profile.Effective());
 });
 
 admin.MapPost("/users/{id:guid}/refresh", async (Guid id, Database database, RefreshService worker, CancellationToken ct) =>
@@ -721,6 +737,8 @@ app.Run();
 record LoginRequest(string Username, string Password);
 
 record UserUpdate(bool Enabled, string? Brief, DateTime? CountHistoryFrom);
+/// <summary>Tag null: undo all of the admin's tag changes.</summary>
+record TagChange(string? Tag, string? State);
 
 /// <summary>What the settings page sees. Secrets are never sent back, only whether they're set.</summary>
 record SettingsView

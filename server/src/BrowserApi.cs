@@ -622,7 +622,7 @@ public static class BrowserApi
                         .DistinctBy(f => $"{LetterboxdSync.Normalize(f.Title)}|{f.Year}")
                         .OrderByDescending(f => f.ItemId is not null).ThenBy(f => f.Title).Select(Film),
                 },
-                BriefTags = BriefProfile.FromJson(user.BriefProfile),
+                BriefTags = BriefProfile.FromJson(user.BriefProfile)?.Effective(),
                 Rows = playlists.OrderBy(p => Array.IndexOf(Curator.Slots, p.Slot) is var i && i < 0 ? 99 : i).Select(p =>
                 {
                     var added = Ids.Parse(pins.FirstOrDefault(x => x.Slot == p.Slot)?.Items).ToHashSet();
