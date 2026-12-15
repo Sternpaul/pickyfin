@@ -613,8 +613,7 @@ public static class BrowserApi
                     Username = user.LetterboxdUsername,
                     Synced = user.LetterboxdSynced,
                     Status = user.LetterboxdStatus,
-                    Watched = films.Where(f => f.Kind == "watched")
-                        .GroupBy(f => f.TmdbId?.ToString() ?? $"{LetterboxdSync.Normalize(f.Title)}|{f.Year}")
+                    Watched = LetterboxdSync.SameFilms(films.Where(f => f.Kind == "watched"))
                         .Select(g => g.OrderByDescending(f => f.Rating is not null).ThenByDescending(f => f.Date).First())
                         .OrderByDescending(f => f.Date ?? DateTime.MinValue).Select(Film),
                     // Once watched, a film is no longer "to watch"

@@ -63,4 +63,53 @@ public class LetterboxdTests
     [InlineData("", null)]
     public void Usernames_are_cleaned(string input, string? expected) =>
         Assert.Equal(expected, LetterboxdSync.CleanUsername(input));
+
+    [Fact]
+    public void Export_keeps_one_entry_per_film_across_its_files()
+    {
+        var files = new Dictionary<string, string>
+        {
+            ["watched.csv"] = "Date,Name,Year,Letterboxd URI\n2026-09-23,Zodiac,2007,https://boxd.it/film1\n2024-05-12,Coco,2017,https://boxd.it/film2\n",
+            // diary.csv links the diary entry, not the film
+            ["diary.csv"] = "Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n"
+                + "2026-09-23,Zodiac,2007,https://boxd.it/entry1,4,,,2026-09-22\n"
+                + "2024-01-08,Coco,2017,https://boxd.it/entry2,4,,,2024-01-07\n"
+                + "2024-03-01,Coco,2017,https://boxd.it/entry3,,Yes,,2024-02-29\n",
+            ["ratings.csv"] = "Date,Name,Year,Letterboxd URI,Rating\n2026-09-23,Zodiac,2007,https://boxd.it/film1,4\n2024-03-01,Coco,2017,https://boxd.it/film2,4.5\n",
+            ["watchlist.csv"] = "Date,Name,Year,Letterboxd URI\n2026-12-01,Heat,1995,https://boxd.it/film3\n",
+        };
+        var (watched, watchlist) = LetterboxdSync.ParseExport(files);
+
+        Assert.Equal(2, watched.Count);
+        var zodiac = watched.Single(f => f.Title == "Zodiac");
+        Assert.Equal(4.0, zodiac.Rating);
+        Assert.Equal(new DateTime(2026, 9, 22), zodiac.Date!.Value.Date); // watched, not logged
+        var coco = watched.Single(f => f.Title == "Coco");
+        Assert.Equal(4.5, coco.Rating); // ratings.csv is the current rating
+        Assert.Equal(new DateTime(2024, 2, 29), coco.Date!.Value.Date); // latest rewatch
+        Assert.Equal("Heat", Assert.Single(watchlist).Title);
+    }
+
+    [Fact]
+    public void Feed_and_export_entries_of_one_film_are_one()
+    {
+        var zodiac = Guid.NewGuid();
+        var films = new List<Pickyfin.Server.Data.LetterboxdFilm>
+        {
+            new() { Kind = "watched", Source = "feed", Title = "Zodiac", Year = 2007, TmdbId = 1949, ItemId = zodiac, Rating = 4 },
+            new() { Kind = "watched", Source = "export", Title = "Zodiac", Year = 2007, ItemId = zodiac, Rating = 4 },
+            // not linked to the movie itself, but the same title and year as a linked entry
+            new() { Kind = "watched", Source = "export", Title = "Zodiac", Year = 2007 },
+            // not in the library
+            new() { Kind = "watched", Source = "feed", Title = "Elite Squad", Year = 2007, TmdbId = 7347 },
+            new() { Kind = "watched", Source = "export", Title = "Elite Squad", Year = 2007 },
+            // a remake is another film
+            new() { Kind = "watched", Source = "export", Title = "Zodiac", Year = 2030 },
+        };
+
+        var groups = LetterboxdSync.SameFilms(films);
+
+        Assert.Equal(3, groups.Count);
+        Assert.Equal(3, groups.Single(g => g.Key == zodiac.ToString()).Count());
+    }
 }

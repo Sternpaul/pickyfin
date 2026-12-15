@@ -172,29 +172,7 @@ public sealed class LetterboxdSync
             files[Path.GetFileName(fileName)] = await reader.ReadToEndAsync(cancellationToken);
         }
 
-        // watched.csv: everything seen; ratings.csv: stars; diary.csv: dates of watching
-        var watched = new Dictionary<string, LetterboxdFilm>();
-        LetterboxdFilm Watched(Dictionary<string, string> row)
-        {
-            var key = row.GetValueOrDefault("Letterboxd URI") ?? $"{row.GetValueOrDefault("Name")}|{row.GetValueOrDefault("Year")}";
-            if (!watched.TryGetValue(key, out var film))
-                watched[key] = film = new LetterboxdFilm { Kind = "watched", Title = row.GetValueOrDefault("Name") ?? "", Year = int.TryParse(row.GetValueOrDefault("Year"), out var y) ? y : null };
-            return film;
-        }
-        foreach (var row in Rows(files.GetValueOrDefault("watched.csv"))) { var f = Watched(row); f.Date ??= ParseDate(row.GetValueOrDefault("Date")); }
-        foreach (var row in Rows(files.GetValueOrDefault("diary.csv")))
-        {
-            var f = Watched(row);
-            var date = ParseDate(row.GetValueOrDefault("Watched Date")) ?? ParseDate(row.GetValueOrDefault("Date"));
-            if (date > f.Date || f.Date is null) f.Date = date;
-        }
-        foreach (var row in Rows(files.GetValueOrDefault("ratings.csv")))
-            Watched(row).Rating = double.TryParse(row.GetValueOrDefault("Rating"), NumberStyles.Float, CultureInfo.InvariantCulture, out var r) && r > 0 ? r : null;
-
-        var watchlist = Rows(files.GetValueOrDefault("watchlist.csv"))
-            .Select(row => new LetterboxdFilm { Kind = "watchlist", Title = row.GetValueOrDefault("Name") ?? "", Year = int.TryParse(row.GetValueOrDefault("Year"), out var y) ? y : null, Date = ParseDate(row.GetValueOrDefault("Date")) })
-            .Where(f => f.Title.Length > 0)
-            .ToList();
+        var (watched, watchlist) = ParseExport(files);
 
         if (watched.Count == 0 && watchlist.Count == 0)
             throw new InvalidOperationException("No Letterboxd films found. Upload the ZIP from letterboxd.com → Settings → Data → Export your data.");
@@ -202,7 +180,7 @@ public sealed class LetterboxdSync
         // A single uploaded CSV only replaces its own kind
         var hasWatched = files.Keys.Any(k => k is "watched.csv" or "ratings.csv" or "diary.csv");
         var hasWatchlist = files.ContainsKey("watchlist.csv");
-        if (hasWatched) await ReplaceAsync(user.UserId, "export", "watched", watched.Values.Where(f => f.Title.Length > 0).ToList(), cancellationToken);
+        if (hasWatched) await ReplaceAsync(user.UserId, "export", "watched", watched, cancellationToken);
         if (hasWatchlist) await ReplaceAsync(user.UserId, "export", "watchlist", watchlist, cancellationToken);
 
         var (w, l, matched) = await MatchAsync(user.UserId, cancellationToken);
@@ -214,6 +192,47 @@ public sealed class LetterboxdSync
         }
         _logger.LogInformation("Letterboxd export for {User}: {Watched} watched, {Watchlist} on the watchlist", user.Name, watched.Count, watchlist.Count);
         return status;
+    }
+
+    /// <summary>
+    /// The films in an export's CSVs. watched.csv lists everything seen, ratings.csv the stars and
+    /// diary.csv the dates of watching. A film is one entry however many files name it: they are
+    /// joined by name and year, as diary.csv's "Letterboxd URI" links the diary entry, not the film.
+    /// </summary>
+    internal static (List<LetterboxdFilm> Watched, List<LetterboxdFilm> Watchlist) ParseExport(IReadOnlyDictionary<string, string> files)
+    {
+        var watched = new Dictionary<string, LetterboxdFilm>();
+        var watchedOn = new Dictionary<string, DateTime>(); // latest diary date per film
+        string Key(Dictionary<string, string> row) => $"{Normalize(row.GetValueOrDefault("Name") ?? "")}|{row.GetValueOrDefault("Year")}";
+        LetterboxdFilm Watched(Dictionary<string, string> row)
+        {
+            var key = Key(row);
+            if (!watched.TryGetValue(key, out var film))
+                watched[key] = film = new LetterboxdFilm { Kind = "watched", Title = row.GetValueOrDefault("Name") ?? "", Year = int.TryParse(row.GetValueOrDefault("Year"), out var y) ? y : null };
+            return film;
+        }
+        double? Stars(Dictionary<string, string> row) =>
+            double.TryParse(row.GetValueOrDefault("Rating"), NumberStyles.Float, CultureInfo.InvariantCulture, out var r) && r > 0 ? r : null;
+
+        foreach (var row in Rows(files.GetValueOrDefault("watched.csv"))) { var f = Watched(row); f.Date ??= ParseDate(row.GetValueOrDefault("Date")); }
+        foreach (var row in Rows(files.GetValueOrDefault("diary.csv")))
+        {
+            var f = Watched(row);
+            f.Rating ??= Stars(row);
+            // The day they watched it beats the day it was logged (watched.csv's date)
+            if ((ParseDate(row.GetValueOrDefault("Watched Date")) ?? ParseDate(row.GetValueOrDefault("Date"))) is { } date
+                && (!watchedOn.TryGetValue(Key(row), out var seen) || date > seen))
+                watchedOn[Key(row)] = date;
+        }
+        foreach (var (key, date) in watchedOn) watched[key].Date = date;
+        // ratings.csv holds the current rating, so it beats a diary entry's
+        foreach (var row in Rows(files.GetValueOrDefault("ratings.csv"))) Watched(row).Rating = Stars(row);
+
+        var watchlist = Rows(files.GetValueOrDefault("watchlist.csv"))
+            .Select(row => new LetterboxdFilm { Kind = "watchlist", Title = row.GetValueOrDefault("Name") ?? "", Year = int.TryParse(row.GetValueOrDefault("Year"), out var y) ? y : null, Date = ParseDate(row.GetValueOrDefault("Date")) })
+            .Where(f => f.Title.Length > 0)
+            .ToList();
+        return (watched.Values.Where(f => f.Title.Length > 0).ToList(), watchlist);
     }
 
     private static DateTime? ParseDate(string? text) =>
@@ -306,13 +325,26 @@ public sealed class LetterboxdSync
         foreach (var film in films) film.ItemId = Find(film)?.ItemId;
         await db.SaveChangesAsync(cancellationToken);
 
-        var watched = films.Where(f => f.Kind == "watched").Select(Key).Distinct().Count();
-        var watchlist = films.Where(f => f.Kind == "watchlist").Select(Key).Distinct().Count();
+        var watched = SameFilms(films.Where(f => f.Kind == "watched")).Count();
+        var watchlist = SameFilms(films.Where(f => f.Kind == "watchlist")).Count();
         var matched = films.Where(f => f.ItemId is not null).Select(f => f.ItemId).Distinct().Count();
         return (watched, watchlist, matched);
     }
 
-    private static string Key(LetterboxdFilm f) => f.TmdbId?.ToString() ?? $"{Normalize(f.Title)}|{f.Year}";
+    /// <summary>
+    /// Groups the entries that are one film: the same library movie, or else the same title and
+    /// year. The diary feed's entries carry a TMDB id and the export's don't, so the id can't be
+    /// the key; a title and year that one entry links to a movie link the others too.
+    /// </summary>
+    public static List<IGrouping<string, LetterboxdFilm>> SameFilms(IEnumerable<LetterboxdFilm> films)
+    {
+        var list = films.ToList();
+        static string TitleKey(LetterboxdFilm f) => $"{Normalize(f.Title)}|{f.Year}";
+        var linked = list.Where(f => f.ItemId is not null).GroupBy(TitleKey).ToDictionary(g => g.Key, g => g.First().ItemId!.Value);
+        string Key(LetterboxdFilm f) =>
+            f.ItemId is { } id ? id.ToString() : linked.TryGetValue(TitleKey(f), out var same) ? same.ToString() : TitleKey(f);
+        return list.GroupBy(Key).ToList();
+    }
 
     /// <summary>Lower case, accents and punctuation removed, "the"/"a" at the start dropped.</summary>
     public static string Normalize(string title)
