@@ -118,4 +118,69 @@ public class BriefWeightTests
         Assert.Empty(brief.AvoidSubcategories);
         Assert.Empty(brief.Weights);
     }
+
+    private static MovieMetadata Made(int year) => new() { ItemId = Guid.NewGuid(), IsClassified = true, Subcategories = """["Romantic Drama"]""", Moods = """["emotional"]""", ReleaseYear = year };
+
+    [Fact]
+    public void Newer_films_score_higher_when_newer_is_wanted()
+    {
+        var brief = new BriefProfile { Subcategories = { "Romantic Drama" }, Moods = { "emotional" }, Era = "newer" };
+        var now = DateTime.UtcNow.Year;
+        // The last 15 years count fully, then less, until 30 years
+        Assert.Equal(Curator.BriefScore(Made(now - 1), brief), Curator.BriefScore(Made(now - 14), brief));
+        Assert.True(Curator.BriefScore(Made(now - 14), brief) > Curator.BriefScore(Made(now - 22), brief));
+        Assert.True(Curator.BriefScore(Made(now - 22), brief) > Curator.BriefScore(Made(now - 29), brief));
+        // Anything older is ruled out: the 40s to 70s films never come up
+        Assert.False(Curator.IsAvoided(Made(now - 29), brief));
+        Assert.True(Curator.IsAvoided(Made(1975), brief));
+        Assert.True(Curator.IsAvoided(Made(1948), brief));
+        // Taking the chip off brings them back
+        brief.Adjust("newer", "off");
+        Assert.False(Curator.IsAvoided(Made(1948), brief.Effective()));
+        // Without an era, when it was made doesn't matter
+        var any = new BriefProfile { Subcategories = { "Romantic Drama" }, Moods = { "emotional" } };
+        Assert.Equal(Curator.BriefScore(Made(now), any), Curator.BriefScore(Made(1975), any));
+    }
+
+    [Fact]
+    public void A_period_fades_outside_its_years()
+    {
+        Assert.Equal(1, Eras.Fit("1980-1989", 1984, 2026));
+        Assert.Equal(0.5, Eras.Fit("1980-1989", 1994, 2026), 3);
+        Assert.Equal(0, Eras.Fit("1980-1989", 2010, 2026));
+        Assert.Equal(1, Eras.Fit("older", 1960, 2026));
+        Assert.Equal(0, Eras.Fit("older", 2015, 2026));
+    }
+
+    [Fact]
+    public void Eras_are_read_in_several_forms()
+    {
+        Assert.Equal("newer", Eras.Normalize("Recent"));
+        Assert.Equal("older", Eras.Normalize("classics"));
+        Assert.Equal("1980-1989", Eras.Normalize("1980s"));
+        Assert.Equal("1970-1985", Eras.Normalize("1970 – 1985"));
+        Assert.Null(Eras.Normalize("Arthouse"));
+    }
+
+    [Fact]
+    public void Year_limits_rule_films_out_and_can_be_taken_off()
+    {
+        var brief = new BriefProfile { Subcategories = { "Romantic Drama" }, MinYear = 2000 };
+        Assert.True(Curator.IsAvoided(Made(1995), brief));
+        Assert.False(Curator.IsAvoided(Made(2005), brief));
+        Assert.False(brief.Adjust("min:2000", "strong"));
+        Assert.True(brief.Adjust("min:2000", "off"));
+        Assert.False(Curator.IsAvoided(Made(1995), brief.Effective()));
+    }
+
+    [Fact]
+    public void The_era_can_be_weighed_or_removed()
+    {
+        var brief = new BriefProfile { Subcategories = { "Romantic Drama" }, Era = "newer" };
+        Assert.True(brief.Adjust("newer", "strong"));
+        Assert.Equal(BriefProfile.Strong, brief.Effective().WeightOf("newer"));
+        Assert.True(brief.Adjust("newer", "off"));
+        Assert.Null(brief.Effective().Era);
+        Assert.False(brief.Adjust("newer", "avoid"));
+    }
 }

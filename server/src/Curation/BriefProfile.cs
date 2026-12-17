@@ -43,12 +43,17 @@ public sealed class BriefProfile
     /// the AI read, so they survive the description being read again and can be undone.
     /// </summary>
     public Dictionary<string, string> Adjusted { get; set; } = new();
-    /// <summary>Profiles read before weights, "less" and countries existed are read once more.</summary>
+    /// <summary>When the films they like were made: "newer", "older" or a period ("1980-1989"). Null = any time.</summary>
+    public string? Era { get; set; }
+    /// <summary>Years they rule out ("nothing before 2000" → MinYear 2000). Null = no limit.</summary>
+    public int? MinYear { get; set; }
+    public int? MaxYear { get; set; }
+    /// <summary>Profiles read before weights, "less", countries and eras existed are read once more.</summary>
     public int Version { get; set; }
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public bool IsEmpty => Subcategories.Count == 0 && Moods.Count == 0 && Themes.Count == 0 && Keywords.Count == 0
-        && Countries.Count == 0 && Languages.Count == 0;
+        && Countries.Count == 0 && Languages.Count == 0 && Era is null;
 
     public const int Strong = 3, Normal = 2, Weak = 1;
     public static readonly string[] States = { "strong", "normal", "weak", "less", "avoid", "off" };
@@ -57,7 +62,10 @@ public sealed class BriefProfile
         Weights.FirstOrDefault(w => w.Key.Equals(tag, StringComparison.OrdinalIgnoreCase)) is { Key: not null } hit ? Math.Clamp(hit.Value, Weak, Strong) : Normal;
 
     /// <summary>The heaviest weight among the likes: weights count relative to it, so an all-normal profile scores as before.</summary>
-    public int TopWeight => Subcategories.Concat(Moods).Concat(Countries).Concat(Languages).Select(WeightOf).DefaultIfEmpty(Normal).Max();
+    public int TopWeight => Liked().Select(WeightOf).DefaultIfEmpty(Normal).Max();
+
+    private IEnumerable<string> Liked() =>
+        Subcategories.Concat(Moods).Concat(Countries).Concat(Languages).Concat(Era is null ? Array.Empty<string>() : new[] { Era });
 
     public static BriefProfile? FromJson(string? json)
     {
@@ -68,10 +76,12 @@ public sealed class BriefProfile
 
     public string ToJson() => JsonSerializer.Serialize(this);
 
-    private enum Kind { Subcategory, Mood, Country, Language }
+    private enum Kind { Subcategory, Mood, Country, Language, Era, Limit }
 
     private static (Kind Kind, string Tag)? Classify(string tag)
     {
+        if (Eras.Limit(tag) is { } limit) return (Kind.Limit, limit);
+        if (Eras.Normalize(tag) is { } era) return (Kind.Era, era);
         if (ClassificationVocabulary.CanonicalSubcategory(tag) is { } s) return (Kind.Subcategory, s);
         if (ClassificationVocabulary.CanonicalMood(tag) is { } m) return (Kind.Mood, m);
         if (Origins.Language(tag) is { } l && (tag.Length <= 3 || tag.StartsWith("in ", StringComparison.OrdinalIgnoreCase))) return (Kind.Language, l);
@@ -87,6 +97,23 @@ public sealed class BriefProfile
             if (Classify(raw) is not { } found) continue;
             var (kind, tag) = found;
             var same = StringComparer.OrdinalIgnoreCase;
+            if (kind == Kind.Limit)
+            {
+                // A year limit can only be taken off
+                if (state == "off") { if (tag.StartsWith("min:")) p.MinYear = null; else p.MaxYear = null; }
+                continue;
+            }
+            if (kind == Kind.Era)
+            {
+                if (p.Era is not null) p.Weights.Remove(p.Era);
+                p.Era = null;
+                if (state is "strong" or "normal" or "weak")
+                {
+                    p.Era = tag;
+                    p.Weights[tag] = state == "strong" ? Strong : state == "weak" ? Weak : Normal;
+                }
+                continue;
+            }
             void Drop(List<string> list) => list.RemoveAll(t => same.Equals(t, tag));
             var (likes, less, avoid) = kind switch
             {
@@ -117,8 +144,9 @@ public sealed class BriefProfile
     {
         if (Classify(tag) is not { } found) return false;
         if (state is not null && !States.Contains(state)) return false;
-        // Countries and languages are only liked more or less, never avoided
-        if (found.Kind is Kind.Country or Kind.Language && state is "less" or "avoid") return false;
+        // Countries, languages and eras are only liked more or less, never avoided; a year limit is only taken off
+        if (found.Kind is Kind.Country or Kind.Language or Kind.Era && state is "less" or "avoid") return false;
+        if (found.Kind is Kind.Limit && state is not (null or "off")) return false;
         foreach (var key in Adjusted.Keys.Where(k => Classify(k)?.Tag.Equals(found.Tag, StringComparison.OrdinalIgnoreCase) == true).ToList())
             Adjusted.Remove(key);
         if (state is not null) Adjusted[found.Tag] = state;
@@ -133,8 +161,51 @@ public sealed class BriefProfile
         LessMoods.RemoveAll(t => Moods.Contains(t, same));
         AvoidSubcategories.RemoveAll(t => Subcategories.Contains(t, same) || LessSubcategories.Contains(t, same));
         AvoidMoods.RemoveAll(t => Moods.Contains(t, same) || LessMoods.Contains(t, same));
-        var liked = Subcategories.Concat(Moods).Concat(Countries).Concat(Languages).ToHashSet(same);
+        var liked = Liked().ToHashSet(same);
         foreach (var key in Weights.Keys.Where(k => !liked.Contains(k)).ToList()) Weights.Remove(key);
+    }
+}
+
+/// <summary>When films were made: "newer", "older", a period "1980-1989", and year limits "min:2000" / "max:1990".</summary>
+public static class Eras
+{
+    public static string? Normalize(string? raw)
+    {
+        var text = raw?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text is "newer" or "new" or "recent" or "newer films" or "modern") return "newer";
+        if (text is "older" or "old" or "classic" or "classics" or "older films") return "older";
+        var range = Regex.Match(text, @"^(?:made\s+)?(\d{4})\s*[-–]\s*(\d{4})$");
+        if (range.Success && int.Parse(range.Groups[1].Value) is var from and >= 1900 && int.Parse(range.Groups[2].Value) is var to && to >= from && to <= 2100)
+            return $"{from}-{to}";
+        var decade = Regex.Match(text, @"^(\d{3})0s$");
+        if (decade.Success) return $"{decade.Groups[1].Value}0-{decade.Groups[1].Value}9";
+        return null;
+    }
+
+    public static string? Limit(string? raw)
+    {
+        var m = Regex.Match(raw?.Trim().ToLowerInvariant() ?? "", @"^(min|max):(\d{4})$");
+        return m.Success ? $"{m.Groups[1].Value}:{m.Groups[2].Value}" : null;
+    }
+
+    /// <summary>"Newer" is the last 15 years in full, fading to nothing at 30; anything older is ruled out.</summary>
+    public const int NewYears = 15, NewerCutoff = 30;
+
+    /// <summary>A title too old for someone who wants newer films (only "newer" rules anything out).</summary>
+    public static bool TooOld(string? era, int? year, int now) => era == "newer" && year is { } y && now - y > NewerCutoff;
+
+    /// <summary>How well the year a title was made fits the era they like, 0..1.</summary>
+    public static double Fit(string era, int? year, int now)
+    {
+        if (year is not { } y) return 0;
+        var age = now - y;
+        if (era == "newer") return Math.Clamp(1 - (age - NewYears) / (double)(NewerCutoff - NewYears), 0, 1);
+        if (era == "older") return Math.Clamp((age - 20) / 20.0, 0, 1);      // from 20 years old, fully at 40
+        var parts = era.Split('-');
+        if (parts.Length != 2 || !int.TryParse(parts[0], out var from) || !int.TryParse(parts[1], out var to)) return 0;
+        var outside = y < from ? from - y : y > to ? y - to : 0;
+        return Math.Clamp(1 - outside / 10.0, 0, 1);                       // a period, fading over 10 years either side
     }
 }
 
@@ -224,12 +295,14 @@ Return a JSON object with:
 - ""moods"": 2 to 5 values they would enjoy, ONLY from: {Quoted(ClassificationVocabulary.Moods)}
 - ""themes"": 3 to 8 short lowercase phrases describing subjects they like (free text)
 - ""keywords"": up to 10 lowercase TMDB-style keywords (e.g. ""heist"", ""serial killer"", ""time travel"")
-- ""weights"": an object giving every value in ""subcategories"", ""moods"", ""countries"" and ""languages"" a weight: 3 = named or plainly meant in the description (""arthouse"" → ""Arthouse"" is 3), 2 = clearly implied, 1 = your guess at related taste (""more thinking"" → ""Psychological Thriller"" is 1)
+- ""weights"": an object giving every value in ""subcategories"", ""moods"", ""countries"", ""languages"" and the ""era"" a weight: 3 = named or plainly meant in the description (""arthouse"" → ""Arthouse"" is 3), 2 = clearly implied, 1 = your guess at related taste (""more thinking"" → ""Psychological Thriller"" is 1)
 - ""avoidSubcategories"": values from the same subcategory list they rule out (""no musicals"", ""hates horror"") (may be empty)
 - ""avoidMoods"": values from the same mood list they rule out (may be empty)
 - ""lessSubcategories"": values from the same subcategory list they want less of but don't rule out (""less action"", ""not too much romance"") (may be empty)
 - ""lessMoods"": values from the same mood list they want less of (may be empty)
 - ""countries"": countries they like films from (may be empty), as English country names (""Germany"", ""South Korea"", ""United States of America""); a region becomes its countries (""Scandinavian"" → ""Sweden"", ""Denmark"", ""Norway"")
+- ""era"": when the films they like were made, ONLY if the description says: ""newer"" (films from about the last 15 years), ""older"" (classics, old films) or a period of release years (""80s films"" → ""1980-1989""); else null
+- ""minYear"" / ""maxYear"": release years they rule out, ONLY if the description does (""nothing before 2000"" → minYear 2000), else null
 - ""languages"": original languages they like (may be empty), as ISO 639-1 codes (""German"" → ""de""; ""Scandinavian"" → ""sv"", ""da"", ""no"")
 - ""avoidContent"": content they don't want to see (may be empty), ONLY from: {Quoted(ClassificationVocabulary.ContentNotes)}
 - ""maxMinutes"": the longest running time they want, in minutes, ONLY if the description limits it (""nothing over two hours"" → 120), else null
@@ -240,7 +313,7 @@ Return a JSON object with:
 - ""avoidSeriesKinds"": kinds of TV series they clearly dislike (may be empty), from the same list
 - ""awarded"": true if they like award winners or Oscar films, else false
 - ""lookingFor"": one or two plain sentences describing the films and series they would love, only what they DO want (no negatives)
-Where films come from (""German"", ""Scandinavian"", ""Korean cinema"") goes into ""countries"" and ""languages"", usually both. Places, eras and sources they like (""films set in Japan"", ""1970s"", ""based on true stories"") go into ""keywords"" as short lowercase words (""japan"", ""1970s"", ""true story"").
+Where films come from (""German"", ""Scandinavian"", ""Korean cinema"") goes into ""countries"" and ""languages"", usually both. When films were made goes into ""era"". Places, settings in time and sources they like (""films set in Japan"", ""set in the 1970s"", ""based on true stories"") go into ""keywords"" as short lowercase words (""japan"", ""1970s"", ""true story"").
 ""Less X"" is a ""less"" value, never an avoid value: only what they rule out is avoided. Don't avoid or lessen a mood that the subcategories they like usually have (someone who likes psychological thrillers doesn't avoid ""tense"").
 
 Output ONLY the JSON object.";
@@ -273,6 +346,9 @@ Output ONLY the JSON object.";
             LessMoods = Canonical(Strings(root, "lessMoods"), ClassificationVocabulary.CanonicalMood),
             Countries = Strings(root, "countries").SelectMany(Origins.Countries).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Languages = Strings(root, "languages").Select(Origins.Language).Where(l => l is not null).Select(l => l!).Distinct().ToList(),
+            Era = Value(root, "era") is { ValueKind: JsonValueKind.String } era ? Eras.Normalize(era.GetString()) : null,
+            MinYear = Year(root, "minYear"),
+            MaxYear = Year(root, "maxYear"),
             Version = BriefProfile.CurrentVersion,
         };
         profile.Weights = ReadWeights(root, profile);
@@ -291,14 +367,17 @@ Output ONLY the JSON object.";
             if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetDouble(out var raw)) continue;
             var weight = (int)Math.Clamp(Math.Round(raw), BriefProfile.Weak, BriefProfile.Strong);
             var name = property.Name;
-            var tags = new[] { ClassificationVocabulary.CanonicalSubcategory(name), ClassificationVocabulary.CanonicalMood(name), Origins.Language(name) }
+            var tags = new[] { ClassificationVocabulary.CanonicalSubcategory(name), ClassificationVocabulary.CanonicalMood(name), Origins.Language(name), Eras.Normalize(name) }
                 .Concat(Origins.Countries(name)).Where(t => t is not null).Select(t => t!);
             foreach (var tag in tags)
-                if (profile.Subcategories.Concat(profile.Moods).Concat(profile.Countries).Concat(profile.Languages).Contains(tag, StringComparer.OrdinalIgnoreCase))
+                if (profile.Subcategories.Concat(profile.Moods).Concat(profile.Countries).Concat(profile.Languages).Append(profile.Era ?? "").Contains(tag, StringComparer.OrdinalIgnoreCase))
                     weights[tag] = Math.Max(weight, weights.GetValueOrDefault(tag));
         }
         return weights;
     }
+
+    private static int? Year(JsonElement root, string name) =>
+        Value(root, name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out var y) && y is >= 1900 and <= 2100 ? y : null;
 
     private static List<string> Canonical(IEnumerable<string> raw, Func<string?, string?> canonical) =>
         raw.Select(canonical).Where(v => v is not null).Select(v => v!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

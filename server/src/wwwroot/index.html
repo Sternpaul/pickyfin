@@ -2627,8 +2627,14 @@ function briefChips(t) {
   const likes = [...like(t.Subcategories, 'tag'), ...like(t.Moods, 'tag')].sort((a, b) => weight(b.tag) - weight(a.tag));
   const origin = [...like(t.Countries, 'origin', c => 'from ' + c), ...like(t.Languages, 'origin', c => 'in ' + languageName(c))]
     .sort((a, b) => weight(b.tag) - weight(a.tag));
+  const eraLabel = e => e === 'newer' ? 'newer films (last 15 years)' : e === 'older' ? 'older films' : 'made ' + e.replace('-', '–');
+  const era = t.Era ? like([t.Era], 'era', eraLabel) : [];
+  const limits = [
+    ...(t.MinYear ? [{ tag: 'min:' + t.MinYear, kind: 'limit', label: 'nothing before ' + t.MinYear, state: 'avoid', mine: false }] : []),
+    ...(t.MaxYear ? [{ tag: 'max:' + t.MaxYear, kind: 'limit', label: 'nothing after ' + t.MaxYear, state: 'avoid', mine: false }] : []),
+  ];
   const other = (list, st, prefix = '') => (list || []).map(tag => ({ tag, kind: 'tag', label: prefix + tag, state: st, mine: isMine(tag) }));
-  return [...likes, ...origin, ...other([...(t.LessSubcategories || []), ...(t.LessMoods || [])], 'less', 'less '), ...other([...(t.AvoidSubcategories || []), ...(t.AvoidMoods || [])], 'avoid')];
+  return [...likes, ...origin, ...era, ...limits, ...other([...(t.LessSubcategories || []), ...(t.LessMoods || [])], 'less', 'less '), ...other([...(t.AvoidSubcategories || []), ...(t.AvoidMoods || [])], 'avoid')];
 }
 function chipsHtml(t, interactive) {
   const chips = briefChips(t);
@@ -2679,7 +2685,8 @@ function tagMenu() {
 }
 function openTagMenu(chip, userId, done, keyboard) {
   const menu = tagMenu();
-  const states = chip.dataset.kind === 'origin' ? ['strong', 'normal', 'weak', 'off'] : ['strong', 'normal', 'weak', 'less', 'avoid', 'off'];
+  const kind = chip.dataset.kind;
+  const states = kind === 'limit' ? ['off'] : kind === 'origin' || kind === 'era' ? ['strong', 'normal', 'weak', 'off'] : ['strong', 'normal', 'weak', 'less', 'avoid', 'off'];
   menu.innerHTML = `<div class="tm-title">${esc(chip.textContent)}</div>`
     + states.map(st => `${st === 'less' || st === 'off' ? '<hr aria-hidden="true">' : ''}<button type="button" data-to="${st}" aria-pressed="${chip.dataset.state === st}">${TAG_STATES[st]}</button>`).join('')
     + (chip.classList.contains('mine') ? `<hr aria-hidden="true"><button type="button" data-to="ai">As the AI read it</button>` : '');

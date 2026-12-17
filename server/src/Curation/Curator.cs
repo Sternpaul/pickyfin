@@ -409,7 +409,12 @@ public sealed class Curator
         || movie.ContentNoteList.Any(c => brief.AvoidContent.Contains(c, StringComparer.OrdinalIgnoreCase))
         || (movie.Ending is { } ending && brief.AvoidEndings.Contains(ending, StringComparer.OrdinalIgnoreCase))
         // A series' running time is one episode's: the limit is for films
-        || (!movie.IsSeries && brief.MaxMinutes is { } max && movie.Minutes is { } minutes && minutes > max + 5);
+        || (!movie.IsSeries && brief.MaxMinutes is { } max && movie.Minutes is { } minutes && minutes > max + 5)
+        // Years they rule out; a series counts by its last year for "nothing before", its first for "nothing after"
+        || (brief.MinYear is { } minYear && (movie.EndYear ?? movie.ReleaseYear) is { } last && last < minYear)
+        || (brief.MaxYear is { } maxYear && movie.ReleaseYear is { } first && first > maxYear)
+        // Wanting newer films rules out the old ones (over 30 years; a series by its latest year)
+        || Eras.TooOld(brief.Era, movie.EndYear ?? movie.ReleaseYear, DateTime.UtcNow.Year);
 
     private static double Position(int i) => i == 0 ? 1.0 : i == 1 ? 0.75 : 0.6;
 
@@ -461,10 +466,19 @@ public sealed class Curator
         // A series of a kind they asked for (sitcoms, procedurals…)
         if (movie.IsSeries && brief.SeriesKinds is { Count: > 0 } kinds && movie.SeriesKindSet.Items.Any(k => kinds.Contains(k, same))) extra += 0.15;
 
-        var fit = wantsOrigin
-            ? subcategory * 0.42 + mood * 0.22 + theme * 0.12 + keyword * 0.06 + origin * 0.18
-            : subcategory * 0.5 + mood * 0.25 + theme * 0.15 + keyword * 0.10;
-        return Math.Min(1.0, fit + extra);
+        // When it was made: a series by its latest year for "newer", as it may still be running
+        double era = 0;
+        if (brief.Era is { } wanted)
+        {
+            var year = wanted == "newer" && movie.IsSeries ? movie.EndYear ?? movie.ReleaseYear : movie.ReleaseYear;
+            era = Eras.Fit(wanted, year, DateTime.UtcNow.Year) * brief.WeightOf(wanted) / top;
+        }
+
+        // Shares of the fit; where from and when made only count when asked for
+        double fit = subcategory * 0.5 + mood * 0.25 + theme * 0.15 + keyword * 0.10, shares = 1.0;
+        if (wantsOrigin) { fit += origin * 0.20; shares += 0.20; }
+        if (brief.Era is not null) { fit += era * 0.15; shares += 0.15; }
+        return Math.Min(1.0, fit / shares + extra);
     }
 
     /// <summary>What they want less of ("less action"): taken off the fit, up to 0.35. Unlike avoids, the film stays.</summary>
@@ -586,6 +600,7 @@ public sealed class Curator
             var strong = brief.Subcategories.Concat(brief.Moods).Concat(brief.Countries).Where(t => brief.WeightOf(t) == BriefProfile.Strong).ToList();
             var weak = brief.Subcategories.Concat(brief.Moods).Where(t => brief.WeightOf(t) == BriefProfile.Weak).ToList();
             var less = brief.LessSubcategories.Concat(brief.LessMoods).ToList();
+            if (brief.Era is { } era && brief.WeightOf(era) == BriefProfile.Strong) strong.Add(era == "newer" ? "newer films" : era == "older" ? "older films" : $"films made {era}");
             if (strong.Count > 0) prompt.AppendLine($"Matters most: {string.Join(", ", strong)}.");
             if (weak.Count > 0) prompt.AppendLine($"Only a little: {string.Join(", ", weak)}.");
             if (less.Count > 0) prompt.AppendLine($"Fewer of these (fine now and then): {string.Join(", ", less)}.");
