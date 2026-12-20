@@ -35,11 +35,13 @@ public sealed class RefreshService : BackgroundService
     private readonly TmdbDetails _tmdb;
     private readonly LetterboxdRatings _lbRatings;
     private readonly Meaning _meaning;
+    private readonly TvData _tvData;
+    private readonly Charts _charts;
     private readonly SemaphoreSlim _wake = new(0);
     private bool _librarySyncRequested = true;
 
     public RefreshService(JellyfinClient jellyfin, Database database, LibrarySync library, BriefInterpreter briefs,
-        Curator curator, PlaylistWriter writer, Letterboxd.LetterboxdSync letterboxd, Library.WebSweep sweep, SecondOpinion secondOpinion, MovieClassifier classifier, Rescan rescan, MovieStore store, OmdbScores omdb, TmdbDetails tmdb, Meaning meaning, LetterboxdRatings lbRatings, ILogger<RefreshService> logger)
+        Curator curator, PlaylistWriter writer, Letterboxd.LetterboxdSync letterboxd, Library.WebSweep sweep, SecondOpinion secondOpinion, MovieClassifier classifier, Rescan rescan, MovieStore store, OmdbScores omdb, TmdbDetails tmdb, Meaning meaning, LetterboxdRatings lbRatings, TvData tvData, Charts charts, ILogger<RefreshService> logger)
     {
         _jellyfin = jellyfin;
         _database = database;
@@ -58,6 +60,8 @@ public sealed class RefreshService : BackgroundService
         _tmdb = tmdb;
         _lbRatings = lbRatings;
         _meaning = meaning;
+        _tvData = tvData;
+        _charts = charts;
     }
 
     public string State { get; private set; } = "Starting";
@@ -85,6 +89,8 @@ public sealed class RefreshService : BackgroundService
         Jobs.Ensure(LetterboxdRatings.Key, LetterboxdRatings.Title, turn);
         Jobs.Ensure(TmdbDetails.Key, TmdbDetails.Title, turn);
         Jobs.Ensure(Meaning.Key, Meaning.Title, turn);
+        Jobs.Ensure(TvData.Key, TvData.Title, turn);
+        Jobs.Ensure(Charts.Key, Charts.Title, turn);
         await QueueOutdatedAsync(stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -198,6 +204,21 @@ public sealed class RefreshService : BackgroundService
         {
             _logger.LogWarning("Matching by meaning paused: {Error}", error.Message);
             Jobs.Idle(Meaning.Key, Meaning.Title, $"Failed: {Jobs.Short(error.Message)}", DateTime.UtcNow + Tick, error: true);
+        }
+
+        // What the TV app reads from Jellyfin: related titles and scores, per user
+        State = "Writing data for the TV app";
+        // Letterboxd lists and charts for the shelves, once a day
+        try { await _charts.RunAsync(cancellationToken); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning("Lists and charts: {Error}", error.Message);
+        }
+        try { await _tvData.RunAsync(users, cancellationToken); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning("TV app data paused: {Error}", error.Message);
+            Jobs.Idle(TvData.Key, TvData.Title, $"Failed: {Jobs.Short(error.Message)}", DateTime.UtcNow + Tick, error: true);
         }
 
         // Tagging that stopped on an error tries again on its own, not only at the next library sync;
@@ -434,7 +455,15 @@ public sealed class RefreshService : BackgroundService
     private static string Pretty(TimeSpan t) =>
         t.TotalHours >= 1 ? $"{(int)t.TotalHours} h {t.Minutes} min" : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} min {t.Seconds} s" : $"{t.Seconds} s";
 
-    public async Task SwitchOffAsync(Guid userId, CancellationToken cancellationToken) => await _writer.RemoveAllAsync(userId, cancellationToken);
+    public async Task SwitchOffAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await _writer.RemoveAllAsync(userId, cancellationToken);
+        try { await _tvData.RemoveAsync(userId, cancellationToken); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _logger.LogWarning("TV app data not removed: {Error}", error.Message);
+        }
+    }
 
     private async Task UpdateAsync(Guid userId, Action<UserProfile> change, CancellationToken cancellationToken)
     {

@@ -254,6 +254,31 @@ public sealed class JellyfinClient
     public Task MarkUnplayedAsync(Guid userId, Guid itemId, CancellationToken cancellationToken = default) =>
         SendAsync(Request(HttpMethod.Delete, $"/UserPlayedItems/{itemId}?userId={userId}"), cancellationToken);
 
+    /// <summary>
+    /// Sets some of a user's display preferences (Jellyfin's per-user store of client settings):
+    /// the entry is read first and written back whole, with only these keys changed (null removes
+    /// one). Jellyfin fills a few fields of its own into every entry (skip lengths and others) and
+    /// resets them when a write leaves them out, so a blind write would change them. Only the user
+    /// themself and an administrator can read or write an entry.
+    /// </summary>
+    public async Task SetDisplayPreferencesAsync(Guid userId, string id, string client, IReadOnlyDictionary<string, string?> values, CancellationToken cancellationToken = default)
+    {
+        var path = $"/DisplayPreferences/{Uri.EscapeDataString(id)}?userId={userId:N}&client={Uri.EscapeDataString(client)}";
+        var entry = await SendAsync<System.Text.Json.Nodes.JsonObject>(Request(HttpMethod.Get, path), cancellationToken);
+        if (entry["CustomPrefs"] is not System.Text.Json.Nodes.JsonObject prefs)
+            entry["CustomPrefs"] = prefs = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (key, value) in values)
+        {
+            if (value is null) prefs.Remove(key);
+            else prefs[key] = value;
+        }
+        entry["Id"] = id;
+        entry["Client"] = client;
+        var request = Request(HttpMethod.Post, path);
+        request.Content = new StringContent(entry.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        await SendAsync(request, cancellationToken);
+    }
+
     /// <summary>Names and ids of the playlists the user can see.</summary>
     public async Task<List<JellyfinItem>> GetPlaylistsAsync(Guid userId, CancellationToken cancellationToken = default)
     {

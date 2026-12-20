@@ -43,4 +43,11 @@
     <string name="pickyfin_update_check_failed">Could not check for updates. Please retry.</string>
     <string name="pickyfin_home_show_playlists">Show Playlists on home</string>
     <string name="pickyfin_home_show_playlists_description">Shows the Playlists library in the My media row</string>
+    <string name="pickyfin_shelves">Pickyfin shelves</string>
+    <string name="pickyfin_shelves_description">Opens on shelves picked anew on every visit: popular this week, the time of year, Letterboxd lists, moods… Overrides the smart screen</string>
+    <string name="pickyfin_all_movies">All movies</string>
+    <string name="pickyfin_all_shows">All shows</string>
+    <string name="pickyfin_popular_in">Popular this week in %1$s</string>
+    <string name="pickyfin_trending_in">Trending this week in %1$s</string>
+    <string name="pickyfin_on_lists">On the lists</string>
 </resources>

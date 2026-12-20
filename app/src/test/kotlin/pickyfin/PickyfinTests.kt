@@ -32,6 +32,76 @@ class PickyfinTests : FunSpec({
 		films[java.util.UUID.fromString("11111111-2222-3333-4444-555555555555")] shouldBe PickyfinScores.Scores(null, 60)
 	}
 
+	test("PickyfinData.parse() reads the entry Pickyfin Server writes into Jellyfin") {
+		val a = java.util.UUID.fromString("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
+		val b = java.util.UUID.fromString("11111111-2222-3333-4444-555555555555")
+		val c = java.util.UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+		val user = java.util.UUID.randomUUID()
+		val ids = listOf(a, b, c).joinToString("") { it.toString().replace("-", "") }
+		val entry = PickyfinData.parse(user, 5L, mapOf("v" to "1", "ids" to ids, "related" to "2,1;;0,9", "lb" to "41,,", "rt" to "88,,57", "hours" to "6", "skipForwardLength" to "30000"))!!
+		entry.related(a) shouldBe listOf(c, b)
+		entry.related(b) shouldBe null              // nothing for it: Jellyfin's own
+		entry.related(c) shouldBe listOf(a)         // a number outside the list is skipped
+		entry.related(java.util.UUID.randomUUID()) shouldBe null
+		entry.ratings shouldBe mapOf(a to PickyfinScores.Scores(4.1, 88), c to PickyfinScores.Scores(null, 57))
+		entry.user shouldBe user
+
+		PickyfinData.parse(user, 5L, mapOf("v" to "2", "ids" to ids)) shouldBe null          // a newer format
+		PickyfinData.parse(user, 5L, mapOf("skipForwardLength" to "30000")) shouldBe null    // nothing written by Pickyfin
+		PickyfinData.parse(user, 5L, mapOf("v" to "1", "ids" to "abc")) shouldBe null
+	}
+
+	test("PickyfinData.parse() reads the shelves and the lists each title is on") {
+		val a = java.util.UUID.fromString("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
+		val b = java.util.UUID.fromString("11111111-2222-3333-4444-555555555555")
+		val hex = { u: java.util.UUID -> u.toString().replace("-", "") }
+		val shelves = """{"ids":"${hex(b)}${hex(a)}","pinned":["moment:christmas"],"constant":["popular"],"personal":[],
+			"shelves":[{"k":"popular","t":"Popular this week","f":"popular","w":1,"i":[1,0],"u":1},
+			{"k":"moment:christmas","t":"Christmas","f":"moment","w":9,"i":[0],"o":"d"},
+			{"k":"continue:x.json","t":"Continue: X","f":"continue","w":1.5,"i":[1],"p":"8/20"}],
+			"libs":["0a1b2c3d4e5f60718293a4b5c6d7e8f9"],"lib":";0"}"""
+		val entry = PickyfinData.parse(java.util.UUID.randomUUID(), 5L, mapOf("v" to "1", "ids" to hex(a) + hex(b),
+			"shelves.movie" to shelves, "lists" to "Top 100 German Films\nThe Criterion Collection", "onlists" to "0.12,1.0;"))!!
+		val set = entry.shelves.getValue(PickyfinShelves.MOVIES)
+		set.find("popular")!!.items shouldBe listOf(a, b)
+		set.find("popular")!!.keepWatched shouldBe true
+		set.find("moment:christmas")!!.time shouldBe "d"
+		set.find("continue:x.json")!!.progress shouldBe "8/20"
+		set.pinned shouldBe listOf("moment:christmas")
+		// b is in no library the server knows (shown everywhere), a only in its own
+		val library = java.util.UUID.fromString("0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9")
+		set.inLibrary(set.find("popular")!!, library) shouldBe listOf(a, b)
+		set.inLibrary(set.find("popular")!!, java.util.UUID.randomUUID()) shouldBe listOf(b)
+		entry.shelves.containsKey(PickyfinShelves.SERIES) shouldBe false
+		entry.lists(a) shouldBe listOf("Top 100 German Films" to 12, "The Criterion Collection" to 0)
+		entry.lists(b) shouldBe emptyList()
+		PickyfinShelves.parse("not json") shouldBe null
+	}
+
+	test("PickyfinShelves.visit() picks 10 to 14, pinned first, few lists, families apart") {
+		fun shelf(key: String, family: String, weight: Double = 1.0) = Shelf(key, key, family, weight, listOf(java.util.UUID.randomUUID()))
+		val pool = buildList {
+			add(shelf("moment:christmas", "moment")); add(shelf("popular", "popular")); add(shelf("continue:a", "continue"))
+			repeat(10) { add(shelf("list:$it", "lists", 5.0)) }
+			repeat(6) { add(shelf("kind:$it", "kind")) }
+			repeat(6) { add(shelf("mood:$it", "mood")) }
+			repeat(6) { add(shelf("place:$it", "place")) }
+			repeat(6) { add(shelf("decade:$it", "decade")) }
+			add(Shelf("empty", "empty", "kind", 100.0, emptyList()))
+		}
+		val set = ShelfSet(pool, listOf("moment:christmas"), listOf("popular"), listOf("continue:a"))
+		repeat(40) { seed ->
+			val visit = PickyfinShelves.visit(set, kotlin.random.Random(seed), hour = 20, recent = setOf("list:0"))
+			(visit.size in 10..14) shouldBe true
+			visit.take(3).map { it.key } shouldBe listOf("moment:christmas", "popular", "continue:a")
+			(visit.count { it.family == "lists" } <= 3) shouldBe true
+			visit.groupBy { it.family }.all { (family, list) -> family == "lists" || list.size <= 2 } shouldBe true
+			visit.any { it.key == "empty" } shouldBe false
+			visit.map { it.key }.distinct().size shouldBe visit.size
+			visit.zipWithNext().all { (x, y) -> x.family != y.family } shouldBe true
+		}
+	}
+
 	test("Updater.versionCodeOf() matches the build's version codes") {
 		Updater.versionCodeOf("0.19.10-pickyfin.1") shouldBe 191001
 		Updater.versionCodeOf("0.19.10-pickyfin.12") shouldBe 191012

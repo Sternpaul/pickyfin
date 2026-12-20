@@ -301,16 +301,18 @@ fun ItemRowAdapter.retrieveUpcomingEpisodes(api: ApiClient, query: GetUpcomingEp
 fun ItemRowAdapter.retrieveSimilarItems(api: ApiClient, query: GetSimilarItemsRequest) {
 	ProcessLifecycleOwner.get().lifecycleScope.launch {
 		runCatching {
-			val response = withContext(Dispatchers.IO) {
-				api.libraryApi.getSimilarItems(query).content
+			// Pickyfin: related titles from Pickyfin when it has them for this item, else Jellyfin's
+			val items = withContext(Dispatchers.IO) {
+				org.jellyfin.androidtv.pickyfin.PickyfinRelated.load(api, query)
+					?: api.libraryApi.getSimilarItems(query).content.items
 			}
 
 			setItems(
-				items = response.items,
+				items = items,
 				transform = { item, _ -> BaseItemDtoBaseRowItem(item) }
 			)
 
-			if (response.items.isEmpty()) removeRow()
+			if (items.isEmpty()) removeRow()
 		}.fold(
 			onSuccess = { notifyRetrieveFinished() },
 			onFailure = { error -> notifyRetrieveFinished(error as? Exception) }

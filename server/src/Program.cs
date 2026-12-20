@@ -61,6 +61,9 @@ builder.Services.AddSingleton<LibrarySync>();
 builder.Services.AddSingleton<BriefInterpreter>();
 builder.Services.AddSingleton<Curator>();
 builder.Services.AddSingleton<PlaylistWriter>();
+builder.Services.AddSingleton<Pickyfin.Server.Library.Charts>();
+builder.Services.AddSingleton<Pickyfin.Server.Curation.ShelfBuilder>();
+builder.Services.AddSingleton<Pickyfin.Server.Curation.TvData>();
 builder.Services.AddSingleton(sp => new Pickyfin.Server.Letterboxd.LetterboxdSync(
     sp.GetRequiredService<IHttpClientFactory>().CreateClient("letterboxd"),
     sp.GetRequiredService<Database>(), sp.GetRequiredService<MovieStore>(),
@@ -726,6 +729,7 @@ admin.MapGet("/users/{id:guid}/rows", async (Guid id, Database database, MovieSt
 });
 
 admin.MapBrowserApi();
+admin.MapShelvesApi();
 
 app.MapGet("/health", () => Results.Ok("ok"));
 

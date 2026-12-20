@@ -58,6 +58,27 @@ public sealed class ServerSettings
     public string LetterboxdToken { get; set; } = "";
     /// <summary>Hours between reads of the collector; the TV app downloads the ratings as often.</summary>
     public int LetterboxdHours { get; set; } = 6;
+
+    // ---- Shelves on the TV's library pages ----
+
+    /// <summary>The TV app's library pages show Pickyfin's shelves (the TV falls back to Jellyfin's page when off).</summary>
+    public bool ShelvesOn { get; set; } = true;
+    /// <summary>
+    /// The letterboxd-lists service: Letterboxd lists as JSON (TMDB ids), with a film index
+    /// (public/film-index/) and the popular-this-week list. Read once a day.
+    /// </summary>
+    public string ListsUrl { get; set; } = "https://raw.githubusercontent.com/Sternpaul/letterboxd-lists/master";
+    /// <summary>Kinds of shelves switched off everywhere (Shelves.Families keys).</summary>
+    public List<string> ShelfFamiliesOff { get; set; } = new();
+    /// <summary>List sections (as the lists service names them) that make no shelves unless a list is switched on by itself.</summary>
+    public List<string> ListSectionsOff { get; set; } = new(Curation.Shelves.DefaultSectionsOff);
+    /// <summary>Lists (file names) switched off, and on (in a section that is off).</summary>
+    public List<string> ListsOff { get; set; } = new();
+    public List<string> ListsOn { get; set; } = new();
+    /// <summary>Moments (Curation.Moments keys) switched off.</summary>
+    public List<string> MomentsOff { get; set; } = new();
+    /// <summary>Moments of your own, one a line: "Name; MM-DD; MM-DD; tag, tag" (subcategories, moods, occasions or keywords).</summary>
+    public string CustomMoments { get; set; } = "";
     public bool ReclassifyOutdatedMovies { get; set; }
 
     // ---- checking the AI's work ----

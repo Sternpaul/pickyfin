@@ -5,12 +5,21 @@
 [![Based on Jellyfin Android TV](https://img.shields.io/badge/based%20on-Jellyfin%20Android%20TV-00a4dc.svg)](https://github.com/jellyfin/jellyfin-androidtv)
 
 **The official Jellyfin Android TV app, a little pickier.** Same look, same player,
-same features, plus three things for small private servers:
+same features, plus a few things for small private servers:
 
 - 🔑 **Access header.** For servers behind a reverse proxy that only lets requests
   with a secret header through. Enter it once when adding the server.
 - ✨ **"Recommended for you" on the home screen.** Personal rows for each user, right
   after Continue Watching. No playlists to open, no settings.
+- 🎬 **Better "More like this".** Related titles from Pickyfin's own tags and meaning
+  instead of Jellyfin's, on every film and series, also in "Suggested".
+- 🗂️ **Shelves instead of the genre page.** Movies and Shows libraries open on 10 to 14
+  shelves picked anew on every visit: Popular this week, the time of year (Christmas,
+  Halloween, the seasons…), Letterboxd lists, kinds, moods, decades, directors and
+  "Continue: <list>" for lists you've started. Random, the whole library, genres and
+  A–Z stay one click away. Switch it off per library in its display settings.
+- 🔥 **Popular this week on the home screen.** Letterboxd's popular films (and TMDB's
+  trending series) in place of "Recently added".
 - 🔄 **In-app updates.** New versions are offered inside the app and install with
   one click, also on Fire TV.
 
@@ -57,6 +66,8 @@ Without it, Pickyfin works like the official app, just without these rows.
 | Access header: optional header name and value on the "add server" screen, sent on every request to that server (API, images, video, live updates) and never anywhere else | `pickyfin/AccessHeader.kt`, wired in `di/AppModule.kt` and `ServerAddFragment.kt` |
 | Recommendation rows after Continue Watching / Next Up, up to three; watched items drop out | `pickyfin/RecommendationRows.kt`, wired in `HomeRowsFragment.kt` |
 | Own identity: package `io.github.sternpaul.pickyfin.tv`, name "Pickyfin" | `app/build.gradle.kts` |
+| "More like this" and other similar-titles rows from Pickyfin when it has related titles for the item (watched ones last), Jellyfin's own otherwise; scores too. Read from the user's private `pickyfin` display-preferences entry in Jellyfin, which Pickyfin Server writes, so it works wherever Jellyfin does | `pickyfin/PickyfinData.kt`, wired in `ItemRowAdapterHelper.kt` (`retrieveSimilarItems`), `HomeRowsFragment.kt` and `di/AppModule.kt` |
+| Shelves page for Movies and Shows libraries (on by default, "Pickyfin shelves" in the library's display settings): buttons, Continue watching / Next up, then this visit's shelves; the TV picks them by weight and remembers its last 3 visits. "Popular this week" / "Trending this week" in place of the home screen's "Recently added" rows. The best Letterboxd list a title is on, in its details | `pickyfin/PickyfinShelves.kt`, `PickyfinLibraryFragment.kt`, `PickyfinPopularRow.kt`, wired in `ItemLauncherHelper.kt`, `LibraryPreferences.kt`, `SettingsLibrariesDisplayScreen.kt`, `HomeFragmentHelper.kt`, `BaseItemInfoRow.kt` and `inforow/rating.kt` |
 | Updater: checks this repository's newest `tv-v…` release at most every 6 hours and hands the APK to the system installer | `pickyfin/Updater.kt` |
 
 New code lives in `app/src/main/java/org/jellyfin/androidtv/pickyfin/`. Official

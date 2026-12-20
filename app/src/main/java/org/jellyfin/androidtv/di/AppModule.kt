@@ -83,6 +83,7 @@ val appModule = module {
 	single { org.jellyfin.androidtv.pickyfin.AccessHeaderStore(androidContext()) }
 	single { org.jellyfin.androidtv.pickyfin.PickyfinServerStore(androidContext()) }
 	single { org.jellyfin.androidtv.pickyfin.PickyfinScores(androidContext(), get(), get(), get()) }
+	single { org.jellyfin.androidtv.pickyfin.PickyfinData(androidContext(), get(), get(), get()) }
 	single {
 		OkHttpFactory(
 			okhttp3.OkHttpClient.Builder()

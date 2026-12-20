@@ -15,6 +15,32 @@ The [Pickyfin TV app](../.github/README.md) shows them as rows on the home scree
 Every other Jellyfin app shows them as normal playlists. Without this container,
 there are no playlists, so no rows; everything else in Pickyfin works as usual.
 
+It also writes each switched-on user a private Jellyfin entry (a display preference,
+id `pickyfin`) that only the TV app reads: every title's **related titles**, for
+"More like this", and its **Letterboxd and Rotten Tomatoes scores**. Related titles
+use the same score as the admin page (tags and meaning), with the other parts of a
+film series first. Titles the user's description rules out are left out, unless
+they're looking at one of those. Because the TV gets all this from Jellyfin, it works
+outside the home network too, through the same domain and access header; Pickyfin
+Server itself never needs to be reachable from outside. The related titles are worked
+out again when the library, tags or vectors changed (at most every 3 hours) and at
+least daily: about 20 seconds for 2,000 titles.
+
+The same entry carries each person's **shelves** for the TV's library pages, and the
+Letterboxd lists each title is on. Shelves are made from the tags (narrow kinds alone,
+broad ones split by mood and decade), moods, occasions, how a title feels, where and
+when it's set, countries, what it's based on, acclaim, decades and directors; from
+Letterboxd lists (read once a day from a [letterboxd-lists](https://github.com/Sternpaul/letterboxd-lists)
+service: official and famous lists, in their order, once 12 or more of a list's films
+are in the library and unwatched); from the time of year (Advent and Christmas,
+Silvester, Karneval, Valentine's, Easter, Halloween, award season, Berlinale, Cannes,
+Venice, TIFF, the seasons, and your own); and "Popular this week" (Letterboxd) or
+"Trending this week" (TMDB, with a TMDB key). The **Shelves** page switches kinds of
+shelves, moments, list sections and single lists on or off for everyone. Each
+person's **Shelves** tab shows a visit as their TV could show it, and lets you pin
+shelves, hide shelves (or whole kinds), switch on lists that are off for everyone,
+and make shelves of hand-picked titles for them.
+
 How the picks are made:
 
 1. **The library is classified once** by an AI, with a fixed vocabulary (81
@@ -169,11 +195,11 @@ In the same stack Pickyfin finds it on its own at
 `API_TOKEN` set? Enter its address and token on the **AI** page under
 *Letterboxd*; *Check connection* shows whether it's reached and how many films it
 has rated. The first collection takes about 10 seconds per film; Pickyfin reads
-new ratings every 6 hours (changeable there). The Pickyfin TV app downloads all
-ratings at start and as often, and shows the Letterboxd rating on a film's details
-screen. It finds Pickyfin Server at Jellyfin's address on port 8097; if Jellyfin is
-behind a reverse proxy, enter the address in the app under *Settings → Pickyfin
-Server*. See the collector's README for all its options.
+new ratings every 6 hours (changeable there). The Pickyfin TV app reads the ratings
+from the user's Pickyfin entry in Jellyfin (see above) and shows the Letterboxd
+rating on a film's details screen. For a user without an entry (switched off) it
+asks Pickyfin Server directly, at Jellyfin's address on port 8097, or the address
+under *Settings → Pickyfin Server*. See the collector's README for all its options.
 
 Then open `http://<server>:8097` and sign in with a Jellyfin administrator account:
 

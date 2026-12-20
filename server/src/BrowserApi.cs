@@ -294,7 +294,7 @@ public static class BrowserApi
             var wanted = kind is MovieMetadata.MovieKind or MovieMetadata.SeriesKind or "all" ? kind : movie.Kind;
             var snapshot = await meaning.SnapshotAsync(ct);
             var weight = snapshot.Any ? Math.Clamp(s.MeaningWeight, 0, 100) / 100.0 : 0;
-            var engine = new SimilarityEngine { KeywordWeight = 0.10 };
+            var engine = new SimilarityEngine { KeywordWeight = SimilarityEngine.StandardKeywordWeight };
             var films = all.Where(m => m.ItemId != id && (wanted == "all" || m.Kind == wanted) && !s.IsLibraryExcluded(m.Libraries))
                 .Select(m =>
                 {

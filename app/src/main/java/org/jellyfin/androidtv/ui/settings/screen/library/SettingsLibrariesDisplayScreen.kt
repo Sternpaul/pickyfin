@@ -85,6 +85,19 @@ fun SettingsLibrariesDisplayScreen(itemId: UUID, displayPreferencesId: String) {
 			)
 		}
 
+		// Pickyfin: its shelves page, for Movies and Shows libraries
+		if (allowViewSelection && item?.collectionType in setOf(org.jellyfin.sdk.model.api.CollectionType.MOVIES, org.jellyfin.sdk.model.api.CollectionType.TVSHOWS)) item {
+			var pickyfinShelves by rememberPreference(libraryPreferences, LibraryPreferences.pickyfinShelves)
+
+			ListButton(
+				headingContent = { Text(stringResource(R.string.pickyfin_shelves)) },
+				trailingContent = { Checkbox(checked = pickyfinShelves) },
+				captionContent = { Text(stringResource(R.string.pickyfin_shelves_description)) },
+				onClick = { pickyfinShelves = !pickyfinShelves },
+				modifier = Modifier.focusKey("pickyfin_shelves")
+			)
+		}
+
 		if (allowViewSelection) item {
 			var enableSmartScreen by rememberPreference(libraryPreferences, LibraryPreferences.enableSmartScreen)
 

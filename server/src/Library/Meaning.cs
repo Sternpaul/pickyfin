@@ -757,21 +757,69 @@ public sealed class Meaning
             {
                 if (!_ranks.TryGetValue((source, brief, inSeries), out ranks!))
                 {
-                    var from = brief ? Briefs.GetValueOrDefault(source) : Films.GetValueOrDefault(source);
-                    if (from is null) return null;
-                    // Closest first. The score falls with the log of the place, so the top is spread out
-                    // (closest 1, 10th about 0.7, 100th about 0.4 in a library of 2,000) instead of
-                    // dozens of films all near the top score.
-                    var ordered = pool.Where(f => f.Key != source)
-                        .Select(f => (Id: f.Key, Cos: Dot(from, f.Value)))
-                        .OrderByDescending(x => x.Cos).ToList();
-                    ranks = new Dictionary<Guid, double>(ordered.Count);
-                    for (var i = 0; i < ordered.Count; i++)
-                        ranks[ordered[i].Id] = Spread(i, ordered.Count);
-                    _ranks[(source, brief, inSeries)] = ranks;
+                    if (Ranks(source, brief, inSeries) is not { } fresh) return null;
+                    _ranks[(source, brief, inSeries)] = ranks = fresh;
                 }
             }
             return ranks.TryGetValue(target, out var r) ? r : null;
+        }
+
+        /// <summary>
+        /// Every title of one pool (films, or series) scored from one source, not kept: for going
+        /// through the whole library once (the TV app's related titles), where keeping every
+        /// source's list would hold millions of numbers. Null when the source has no vector or
+        /// the pool is too small.
+        /// </summary>
+        /// <summary>
+        /// Ranks for several sources at once (null for one without a vector): the pool's vectors are
+        /// read once for the whole batch instead of once per source, which is what takes the time
+        /// when every title is compared with every other (they don't fit in the processor's cache).
+        /// </summary>
+        public Dictionary<Guid, double>?[] Ranks(IReadOnlyList<Guid> sources, bool series)
+        {
+            var result = new Dictionary<Guid, double>?[sources.Count];
+            var pool = series ? _series : _movies;
+            if (pool.Count < MinimumPool) return result;
+            var from = sources.Select(id => Films.GetValueOrDefault(id)).ToArray();
+            var ids = pool.Keys.ToArray();
+            var cos = new double[sources.Count][];
+            for (var k = 0; k < sources.Count; k++) if (from[k] is not null) cos[k] = new double[ids.Length];
+            for (var t = 0; t < ids.Length; t++)
+            {
+                var target = pool[ids[t]];
+                for (var k = 0; k < sources.Count; k++)
+                    if (from[k] is { } v) cos[k][t] = Dot(v, target);
+            }
+            for (var k = 0; k < sources.Count; k++)
+            {
+                if (cos[k] is not { } row) continue;
+                // As Ranks(source…): closest first, the score falling with the log of the place
+                var ordered = Enumerable.Range(0, ids.Length).Where(t => ids[t] != sources[k])
+                    .OrderByDescending(t => row[t]).ToList();
+                var ranks = new Dictionary<Guid, double>(ordered.Count);
+                for (var i = 0; i < ordered.Count; i++)
+                    ranks[ids[ordered[i]]] = Spread(i, ordered.Count);
+                result[k] = ranks;
+            }
+            return result;
+        }
+
+        public Dictionary<Guid, double>? Ranks(Guid source, bool brief, bool series)
+        {
+            var pool = series ? _series : _movies;
+            if (pool.Count < MinimumPool) return null;
+            var from = brief ? Briefs.GetValueOrDefault(source) : Films.GetValueOrDefault(source);
+            if (from is null) return null;
+            // Closest first. The score falls with the log of the place, so the top is spread out
+            // (closest 1, 10th about 0.7, 100th about 0.4 in a library of 2,000) instead of
+            // dozens of films all near the top score.
+            var ordered = pool.Where(f => f.Key != source)
+                .Select(f => (Id: f.Key, Cos: Dot(from, f.Value)))
+                .OrderByDescending(x => x.Cos).ToList();
+            var ranks = new Dictionary<Guid, double>(ordered.Count);
+            for (var i = 0; i < ordered.Count; i++)
+                ranks[ordered[i].Id] = Spread(i, ordered.Count);
+            return ranks;
         }
 
         /// <summary>
@@ -822,11 +870,20 @@ public sealed class Meaning
             }
         }
 
+        /// <summary>
+        /// Several numbers at a time (the processor's vector instructions): the TV app's related
+        /// titles compare every title with every other, millions of these.
+        /// </summary>
         private static double Dot(float[] a, float[] b)
         {
             if (a.Length != b.Length) return 0;
-            double sum = 0;
-            for (var i = 0; i < a.Length; i++) sum += a[i] * b[i];
+            var width = System.Numerics.Vector<float>.Count;
+            var acc = System.Numerics.Vector<float>.Zero;
+            var i = 0;
+            for (; i <= a.Length - width; i += width)
+                acc += new System.Numerics.Vector<float>(a, i) * new System.Numerics.Vector<float>(b, i);
+            double sum = System.Numerics.Vector.Sum(acc);
+            for (; i < a.Length; i++) sum += a[i] * b[i];
             return sum;
         }
     }
@@ -857,6 +914,33 @@ public sealed class Meaning
 
         /// <summary>How close a film is to another, 0..1 (1 = the closest of all); null when unknown.</summary>
         public double? Score(Guid source, Guid target) => Average(p => p.Rank(source, target, brief: false));
+
+        /// <summary>
+        /// Score(source, target) for every title of one pool at once, without filling the per-source
+        /// cache; averaged over the models that know both, like Score.
+        /// </summary>
+        public Dictionary<Guid, double> ScoresFrom(Guid source, bool series) => ScoresFrom(new[] { source }, series)[0];
+
+        /// <summary>ScoresFrom for several sources at once (see Part.Ranks for a batch).</summary>
+        public Dictionary<Guid, double>[] ScoresFrom(IReadOnlyList<Guid> sources, bool series)
+        {
+            var sums = sources.Select(_ => new Dictionary<Guid, (double Sum, int Count)>()).ToArray();
+            foreach (var part in Parts)
+            {
+                var batch = part.Ranks(sources, series);
+                for (var k = 0; k < sources.Count; k++)
+                {
+                    if (batch[k] is not { } ranks) continue;
+                    var sum = sums[k];
+                    foreach (var (id, value) in ranks)
+                    {
+                        var (s, n) = sum.GetValueOrDefault(id);
+                        sum[id] = (s + value, n + 1);
+                    }
+                }
+            }
+            return sums.Select(sum => sum.ToDictionary(x => x.Key, x => x.Value.Sum / x.Value.Count)).ToArray();
+        }
 
         /// <summary>How close a film is to what this person wants, 0..1; null when unknown.</summary>
         public double? BriefScore(Guid userId, Guid target) => Average(p => p.Rank(userId, target, brief: true));

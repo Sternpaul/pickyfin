@@ -276,6 +276,8 @@ fun BaseItemInfoRow(
 		item.communityRating?.let { InfoRowCommunityRating(it / 10f) }
 		item.criticRating?.let { InfoRowCriticRating(it / 100f) }
 		if (pickyfinScores && item.type == BaseItemKind.MOVIE) PickyfinInfoRowScores(item)
+		// Pickyfin: the best Letterboxd list it's on
+		if (pickyfinScores && item.type in setOf(BaseItemKind.MOVIE, BaseItemKind.SERIES)) PickyfinInfoRowLists(item)
 
 		when (item.type) {
 			BaseItemKind.EPISODE -> {

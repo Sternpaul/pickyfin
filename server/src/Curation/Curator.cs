@@ -43,7 +43,7 @@ public sealed class Curator
     private readonly AIProviderFactory _ai;
     private readonly ILogger<Curator> _logger;
     private readonly Database _database;
-    private readonly SimilarityEngine _similarity = new() { KeywordWeight = 0.10 };
+    private readonly SimilarityEngine _similarity = new() { KeywordWeight = SimilarityEngine.StandardKeywordWeight };
 
     private readonly Meaning _meaning;
 

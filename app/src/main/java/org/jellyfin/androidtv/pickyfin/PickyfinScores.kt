@@ -56,6 +56,9 @@ class PickyfinServerStore(context: Context) {
  * Every film's scores from Pickyfin Server: the Letterboxd rating (from the
  * letterboxd-collector service the server reads) and Rotten Tomatoes from OMDb.
  *
+ * They come from the user's Pickyfin entry in Jellyfin when there is one (PickyfinData), so
+ * they reach TVs outside the home network too; otherwise from the server directly, as here.
+ *
  * The whole list is downloaded at start and again after the interval the server
  * sends with it (its Letterboxd setting, 6 hours by default), and kept on disk,
  * so ratings show at once and survive a restart or a server that's briefly down.
@@ -97,8 +100,18 @@ class PickyfinScores(
 
 	fun address(): String? = store.address.ifBlank { null } ?: PickyfinServerStore.automatic(api.baseUrl)
 
+	/** True while the scores come from Jellyfin (see PickyfinData): no need to ask the server then. */
+	@Volatile private var fromJellyfin = false
+
+	/** Scores from the user's Pickyfin entry in Jellyfin; null when there's none (ask the server again). */
+	fun fromJellyfin(scores: Map<UUID, Scores>?) {
+		fromJellyfin = scores != null
+		if (scores != null) _ratings.value = scores
+	}
+
 	/** Downloads the list when it's older than the server's interval (or from another server). */
 	fun refreshIfDue() {
+		if (fromJellyfin) return
 		val now = System.currentTimeMillis()
 		val base = address() ?: return
 		val due = source != base || now - fetchedAt > hours * HOUR_MS

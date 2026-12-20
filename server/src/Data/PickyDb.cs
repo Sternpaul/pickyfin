@@ -51,6 +51,9 @@ public sealed class UserProfile
     public string IgnoredWatches { get; set; } = "";
 
     public HashSet<Guid> IgnoredIds() => Ids.Parse(IgnoredWatches).ToHashSet();
+
+    /// <summary>The admin's changes to their shelves on the TV (Curation.UserShelves as JSON), or null.</summary>
+    public string? Shelves { get; set; }
 }
 
 /// <summary>Movies the admin put into one of a person's rows; they stay there (first) until watched.</summary>
@@ -248,6 +251,7 @@ public sealed class Database
         AddColumn("Users", "IgnoredWatches", "TEXT NOT NULL DEFAULT ''");
         AddColumn("Users", "LastSeenEpisode", "TEXT NULL");
         AddColumn("Users", "SeriesLevels", "TEXT NULL");
+        AddColumn("Users", "Shelves", "TEXT NULL");
 
         Run(@"CREATE TABLE IF NOT EXISTS ""Letterboxd"" (
             ""Id"" INTEGER NOT NULL CONSTRAINT ""PK_Letterboxd"" PRIMARY KEY AUTOINCREMENT,

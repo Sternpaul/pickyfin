@@ -542,6 +542,14 @@
   .result .why { font-size: 12px; color: var(--faint); white-space: nowrap; }
   .row-name:first-child { margin-top: 0; }
   .block-title { font: 600 16px/1.3 var(--sans); margin: 30px 0 6px; display: flex; gap: 12px; align-items: baseline; }
+  details.shelf { border-bottom: 1px solid var(--line); }
+  details.shelf summary { display: flex; gap: 10px; align-items: center; padding: 9px 0; cursor: pointer; list-style: none; flex-wrap: wrap; }
+  details.shelf summary::-webkit-details-marker { display: none; }
+  details.shelf summary .t { font-weight: 600; }
+  details.shelf summary .spacer { flex: 1; }
+  details.shelf summary .btn { padding: 4px 10px; font-size: 12.5px; }
+  .fam { margin-top: 18px; }
+  .fam h4 { display: flex; gap: 10px; align-items: baseline; margin: 0 0 4px; }
   .block-title .note, .row-name .note { font-family: var(--sans); }
 
   /* ---------- toast, login ---------- */
@@ -597,6 +605,7 @@
         <button class="nav" data-page="series">Series</button>
         <button class="nav" data-page="issues">Issues<sup id="count-issues"></sup></button>
         <button class="nav" data-page="libraries">Libraries</button>
+        <button class="nav" data-page="shelves">Shelves</button>
         <button class="nav" data-page="ai">AI</button>
         <button class="nav" data-page="rows">Tuning</button>
         <button class="nav" data-page="matrix">Matrix</button>
@@ -679,6 +688,15 @@
         <p>Which libraries recommendations may come from. Titles in a switched-off library are never recommended and never sent to the AI. Watch history from every library still counts toward taste. Series are described like titles, get rows of their own (Tuning) and count toward taste. Switch a TV library off to leave its series out entirely.</p>
       </div></div>
       <div class="settings" id="libraries"><div class="empty">Loading…</div></div>
+    </section>
+
+    <!-- SHELVES -->
+    <section data-page="shelves" class="hidden">
+      <div class="page-head"><div>
+        <h1>Shelves</h1>
+        <p>What the Pickyfin TV app shows when someone opens a Movies or Shows library: shelves made from the tags, Letterboxd lists and the time of year, picked anew on every visit. They reach the TV through Jellyfin, like the rows. Change them for one person on their Shelves tab (People).</p>
+      </div></div>
+      <div id="shelves-box"><div class="empty">Loading…</div></div>
     </section>
 
     <!-- AI -->
@@ -1145,6 +1163,7 @@ function go(page) {
   $$('main section').forEach(s => s.classList.toggle('hidden', s.dataset.page !== page));
   document.body.classList.toggle('wide', page === 'matrix');
   if (page === 'libraries') loadLibraries();
+  if (page === 'shelves') loadShelves();
   if (page === 'movies') loadMovies(true);
   if (page === 'series') loadSeries(true);
   if (page === 'issues') loadIssues();
@@ -2382,7 +2401,7 @@ async function openUser(id, name, tab = 'letterboxd') {
   const lb = d.Letterboxd;
   const counted = d.History.filter(h => h.Counted).length;
   $('#d-body').innerHTML = `
-    <div class="tabs"><button data-t="letterboxd">Letterboxd</button><button data-t="history">Watch history<sup>${counted}/${d.History.length}</sup></button><button data-t="series">Series<sup>${d.Series.filter(s => s.Weight > 0).length}/${d.Series.length}</sup></button><button data-t="rows">Rows<sup>${d.Rows.length}</sup></button><button data-t="brief">Understood as</button></div>
+    <div class="tabs"><button data-t="letterboxd">Letterboxd</button><button data-t="history">Watch history<sup>${counted}/${d.History.length}</sup></button><button data-t="series">Series<sup>${d.Series.filter(s => s.Weight > 0).length}/${d.Series.length}</sup></button><button data-t="rows">Rows<sup>${d.Rows.length}</sup></button><button data-t="shelves">Shelves</button><button data-t="brief">Understood as</button></div>
     <div data-tab="letterboxd">
       <div class="settings">
         <div class="setting">
@@ -2421,6 +2440,7 @@ async function openUser(id, name, tab = 'letterboxd') {
         s.Level === 'sampled' ? 'only tried' : s.Level === 'not taste' ? 'reality/talk show, ignored' : !s.Tagged ? `${s.Level}, counts once described` : s.Weight ? `${s.Level} · counts ${s.Weight}%` : `${s.Level} · not among the ${10} most recent`}</td></tr>`).join('')}</table>` : '<p class="empty">No series watched (or none counted from the "count from" date).</p>'}
     </div>
     <div data-tab="rows" class="hidden" id="rows-edit"></div>
+    <div data-tab="shelves" class="hidden" id="shelves-edit"></div>
     <div data-tab="brief" class="hidden">
       ${d.BriefTags ? `<p class="note" style="margin-top:0">How the AI translated what you wrote into the vocabulary it uses for movies.</p>
         <div class="edit-row"><label class="field-label">Tags</label>${chipsHtml(d.BriefTags, false)}<div class="note">Strong tags count most, dashed ones a little; "less" lowers a film's score, struck-through ones are never picked. Change them on the person's card.</div></div>
@@ -2432,7 +2452,12 @@ async function openUser(id, name, tab = 'letterboxd') {
   watchedEditor(d, id, name);
   $$('[data-tab="series"] [data-film]', $('#d-body')).forEach(a => a.onclick = e => { e.preventDefault(); openMovie(a.dataset.film); });
   checkPosters($('#d-body'));
-  const show = t => { $$('.tabs button', $('#d-body')).forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('[data-tab]', $('#d-body')).forEach(p => p.classList.toggle('hidden', p.dataset.tab !== t)); };
+  let shelvesShown = false;
+  const show = t => {
+    $$('.tabs button', $('#d-body')).forEach(b => b.classList.toggle('on', b.dataset.t === t)); $$('[data-tab]', $('#d-body')).forEach(p => p.classList.toggle('hidden', p.dataset.tab !== t));
+    // Built when first opened: it reads what they may see from Jellyfin
+    if (t === 'shelves' && !shelvesShown) { shelvesShown = true; shelvesEditor(id, name); }
+  };
   $$('.tabs button', $('#d-body')).forEach(b => b.onclick = () => show(b.dataset.t)); show(tab);
 
   const saveLb = async () => call('PUT', `/api/users/${id}/letterboxd`, { Use: $('#lb-use').checked, Username: $('#lb-user').value });
@@ -2502,6 +2527,163 @@ function watchedEditor(d, id, name) {
     openUser(id, name, 'history');
   });
 }
+// ---------- shelves (the TV's library pages) ----------
+const familyNote = { popular: 'always there', moment: 'time of year', lists: 'Letterboxd list', continue: 'continue a list', personal: 'their taste', own: 'made by you' };
+async function loadShelves() {
+  const box = $('#shelves-box');
+  let d;
+  try { d = await call('GET', '/api/shelves'); } catch (err) { box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  const body = change => ({
+    ShelvesOn: d.ShelvesOn, ListsUrl: d.ListsUrl, CustomMoments: d.CustomMoments, ListsOff: d.ListsOff, ListsOn: d.ListsOn,
+    ShelfFamiliesOff: d.Families.filter(f => f.Off).map(f => f.Key), ListSectionsOff: d.Sections.filter(s => s.Off).map(s => s.Name),
+    MomentsOff: d.Moments.filter(m => m.Off).map(m => m.Key), ...change });
+  const put = async (change, note = 'Saved. TVs get it within a few minutes.') => {
+    try { await call('PUT', '/api/shelves', body(change)); toast(note); loadShelves(); } catch (err) { toast(err.message); }
+  };
+  const read = d.Fetched ? `Read ${ago(d.Fetched)}: ${d.Lists.length} lists, ${d.PopularInLibrary} of the ${d.Popular} popular films this week in the library` + (d.TrendingFetched ? `, ${d.TrendingInLibrary} of ${d.Trending} trending series` : ' (trending series need a TMDB key)') : 'Not read yet.';
+  const row = (name, note, on, attrs) => `<div class="lib"><div class="grow"><div class="lib-name">${name}</div><div class="note">${note}</div></div><label class="switch"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span></span></label></div>`;
+  const listRow = l => `<tr data-name="${esc((l.Name + ' ' + l.Section).toLowerCase())}"><td>${esc(l.Name)}${l.Ranked ? '' : ' <span class="note">· not ranked</span>'}</td><td class="note">${esc(l.Section)}</td><td class="note" style="text-align:right">${l.InLibrary} of ${l.Total || '?'}</td><td style="text-align:right"><label class="switch"><input type="checkbox" data-list="${esc(l.File)}" ${l.On ? 'checked' : ''}><span></span></label></td></tr>`;
+  box.innerHTML = `
+    <div class="settings">
+      <div class="setting"><div><h3>Shelves on the TV</h3><p class="why">Movies and Shows libraries open on Pickyfin's shelves: Popular this week, the time of year, Letterboxd lists, kinds, moods… 10 to 14 of them, different on every visit. The big grid, genres and A–Z stay one click away. Off: the TV shows Jellyfin's own page.</p></div>
+        <div class="control"><label class="switch"><input type="checkbox" id="sh-on" ${d.ShelvesOn ? 'checked' : ''}><span></span></label></div></div>
+      <div class="setting"><div><h3>Letterboxd lists from</h3><p class="why">A letterboxd-lists service: lists as JSON with a film index, and Letterboxd's popular films this week. Read once a day.</p></div>
+        <div class="control"><div class="inline"><input type="url" id="sh-url" value="${esc(d.ListsUrl || '')}" spellcheck="false"><button class="btn" id="sh-url-save">Save</button></div>
+        <span class="note ${d.Error ? 'err' : ''}">${esc(d.Error || read)}</span><div style="margin-top:8px"><button class="btn quiet" id="sh-fetch">Read again now</button></div></div></div>
+    </div>
+    <h2 class="group-title">Kinds of shelves</h2>
+    <p class="why" style="max-width:68ch">Switched off here, a kind of shelf doesn't come up for anyone. Each person's Shelves tab can hide more for them, pin shelves and switch lists on.</p>
+    ${d.Families.map(f => row(esc(f.Name), esc(f.About), !f.Off, `data-family="${f.Key}"`)).join('')}
+    <h2 class="group-title">Time of year</h2>
+    <p class="why" style="max-width:68ch">Holidays as kept in Germany, film festivals and the seasons (northern). While one is on, it gets a shelf of its own (Christmas and Halloween at the very top) and shelves and lists that fit it come up more often. Today is ${esc(d.Today)}.</p>
+    ${d.Moments.map(m => row(`${esc(m.Name)}${m.Now ? ' <span class="state"><span class="dot ok"></span>now</span>' : ''}`, esc(m.When), !m.Off, `data-moment="${m.Key}"`)).join('')}
+    <div class="setting" style="border-bottom:0"><div><h3>Your own</h3><p class="why">One a line: name; from (MM-DD); to (MM-DD); tags or keywords. Example: <code>Summer cinema; 07-01; 08-31; Road Movie, feel-good, beach</code></p></div>
+      <div class="control"><textarea id="sh-custom" spellcheck="false" placeholder="Name; 07-01; 08-31; tag, tag">${esc(d.CustomMoments || '')}</textarea><div><button class="btn" id="sh-custom-save">Save</button></div></div></div>
+    <h2 class="group-title">Letterboxd lists</h2>
+    <p class="why" style="max-width:68ch">A list becomes a shelf once 12 or more of its films are in the library and unwatched (ranked lists in their order). Lists someone has started become "Continue: …" for them. Monthly reports, anticipated films and archived lists are off unless you switch them on.</p>
+    ${d.Sections.map(s => row(esc(s.Name), `${s.Lists} lists`, !s.Off, `data-section="${esc(s.Name)}"`)).join('')}
+    <div style="margin:18px 0 8px"><input type="search" id="sh-filter" placeholder="Find a list" autocomplete="off" spellcheck="false"></div>
+    <table class="list" id="sh-lists"><tr><th>List</th><th>Section</th><th style="text-align:right">In the library</th><th></th></tr>
+      ${[...d.Lists].sort((a, b) => (b.InLibrary > 0) - (a.InLibrary > 0) || a.Section.localeCompare(b.Section) || a.Name.localeCompare(b.Name)).map(listRow).join('')}</table>`;
+
+  $('#sh-on').onchange = e => put({ ShelvesOn: e.target.checked }, e.target.checked ? 'Shelves on' : 'Shelves off: the TVs show Jellyfin\'s page');
+  $('#sh-url-save').onclick = () => put({ ListsUrl: $('#sh-url').value });
+  $('#sh-fetch').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Reading…'; try { const r = await call('POST', '/api/shelves/fetch'); toast(r.Error || `${r.Lists} lists read`); } catch (err) { toast(err.message); } loadShelves(); };
+  $('#sh-custom-save').onclick = () => put({ CustomMoments: $('#sh-custom').value });
+  $$('[data-family]', box).forEach(i => i.onchange = () => { d.Families.find(f => f.Key === i.dataset.family).Off = !i.checked; put({}); });
+  $$('[data-moment]', box).forEach(i => i.onchange = () => { d.Moments.find(m => m.Key === i.dataset.moment).Off = !i.checked; put({}); });
+  $$('[data-section]', box).forEach(i => i.onchange = () => { d.Sections.find(s => s.Name === i.dataset.section).Off = !i.checked; put({}); });
+  $$('[data-list]', box).forEach(i => i.onchange = () => {
+    const f = i.dataset.list;
+    const off = d.ListsOff.filter(x => x !== f), on = d.ListsOn.filter(x => x !== f);
+    (i.checked ? on : off).push(f);
+    put({ ListsOff: off, ListsOn: on });
+  });
+  $('#sh-filter').oninput = e => { const q = e.target.value.trim().toLowerCase(); $$('#sh-lists tr[data-name]').forEach(r => r.classList.toggle('hidden', q && !r.dataset.name.includes(q))); };
+}
+
+// ---------- one person's shelves ----------
+async function shelvesEditor(userId, name) {
+  const box = $('#shelves-edit');
+  box.innerHTML = '<p class="empty">Building their shelves…</p>';
+  let d, kind = 'Movies', open = new Set();
+  const load = async () => { d = await call('GET', `/api/users/${userId}/shelves`); };
+  try { await load(); } catch (err) { box.innerHTML = `<p class="empty">${esc(err.message)}</p>`; return; }
+  const edits = () => d.Edits;
+  const families = () => Object.fromEntries(d.Families.map(f => [f.Key, f.Name]));
+  const save = async (msg) => {
+    const e = edits();
+    try {
+      await call('PUT', `/api/users/${userId}/shelves`, { Pinned: e.Pinned, Hidden: e.Hidden, ListsOn: e.ListsOn, Own: e.Own.map(o => ({ Key: o.Key, Title: o.Title, Kind: o.Kind, Items: o.Items.map(i => i.Id) })) });
+      toast(msg || 'Saved. Their TV shows it within a few minutes.');
+      await load(); draw();
+    } catch (err) { toast(err.message); }
+  };
+  const strip = items => `<div class="strip">${items.map(m => `<div class="tile">${poster(m.Id, m.Title)}<div class="cap">${esc(m.Title)}</div></div>`).join('')}</div>`;
+
+  const draw = () => {
+    const set = d[kind], e = edits(), fam = families();
+    const byKey = Object.fromEntries(set.Shelves.map(s => [s.Key, s]));
+    const tag = s => s.Key === 'popular' ? 'always there' : e.Pinned.includes(s.Key) ? 'pinned by you' : set.Pinned.includes(s.Key) ? (s.Family === 'own' ? 'made by you' : 'time of year, pinned') : set.Personal.includes(s.Key) ? 'personal' : fam[s.Family] || s.Family;
+    const shelfRow = (s, tools = true) => `<details class="shelf" data-key="${esc(s.Key)}" ${open.has(s.Key) ? 'open' : ''}><summary><span class="t">${esc(s.Title)}</span> <span class="note">${esc(tag(s))} · ${esc(s.Note || s.Count + ' titles')}</span>
+        ${tools ? `<span class="spacer"></span>${e.Pinned.includes(s.Key) ? '<button class="btn quiet unpin">Unpin</button>' : s.Key !== 'popular' ? '<button class="btn quiet pin">Pin</button>' : ''}<button class="btn quiet hide">Hide</button>` : ''}</summary>
+        ${open.has(s.Key) ? strip(s.Items) : ''}</details>`;
+    const visit = set.Visit.map(k => byKey[k]).filter(Boolean);
+    const pinnedMine = e.Pinned.map(k => ({ key: k, s: byKey[k] }));
+    const groups = {};
+    for (const s of set.Shelves) (groups[s.Family] ||= []).push(s);
+    const ownHere = e.Own.filter(o => (o.Kind === 'series') === (kind === 'Series'));
+
+    box.innerHTML = `
+      <p class="note" style="margin-top:0">What ${esc(name)}'s TV shows when they open a ${kind === 'Movies' ? 'Movies' : 'Shows'} library: 10 to 14 shelves, different on every visit. Pinned ones are always at the top; hidden ones never come up. Built ${ago(d.Built)}.</p>
+      <div class="seg" id="sh-kind"><button type="button" data-v="Movies">Movies</button><button type="button" data-v="Series">Shows</button></div>
+      <h3 class="block-title">A visit now <span class="note">${String(d.Hour).padStart(2, '0')}:00, as their TV could show it</span><span class="spacer" style="flex:1"></span><button class="btn quiet" id="sh-again">Another visit</button></h3>
+      ${visit.length ? visit.map(s => shelfRow(s)).join('') : '<p class="empty">No shelves: not enough titles they may see, or shelves are off.</p>'}
+      <h3 class="block-title">Pinned for ${esc(name)}</h3>
+      ${pinnedMine.length ? pinnedMine.map(({ key, s }, i) => `<div class="lib" data-pin="${esc(key)}"><div class="grow"><div class="lib-name">${esc(s ? s.Title : key)}</div><div class="note">${s ? esc(s.Note || '') : 'nothing to show right now (all watched, or switched off)'}</div></div>
+          <button class="btn quiet mv" data-d="-1" ${i === 0 ? 'disabled' : ''} title="Higher">↑</button><button class="btn quiet mv" data-d="1" ${i === pinnedMine.length - 1 ? 'disabled' : ''} title="Lower">↓</button><button class="btn quiet unpin">Unpin</button></div>`).join('')
+        : '<p class="note">Nothing pinned. Pin any shelf below; it stays at the top of every visit.</p>'}
+      <h3 class="block-title">Shelves made for ${esc(name)} <span class="spacer" style="flex:1"></span><button class="btn" id="sh-own-add">Make a shelf</button></h3>
+      ${ownHere.length ? '' : `<p class="note">Your own shelf of hand-picked ${kind === 'Movies' ? 'films' : 'series'}, at the top for ${esc(name)} until they've watched them all.</p>`}
+      ${ownHere.map(o => { const oi = e.Own.indexOf(o); return `<div class="row-edit" data-own="${oi}"><div class="head"><input type="text" class="own-title" value="${esc(o.Title)}" style="flex:1"><button class="btn add-btn">Add a ${kind === 'Movies' ? 'movie' : 'series'}</button><button class="btn quiet own-rm">Delete shelf</button></div>
+          <div class="picker hidden"><input type="search" placeholder="Search by title, year, director or actor" autocomplete="off" spellcheck="false"><div class="results"></div></div>
+          <div class="strip">${o.Items.map((m, mi) => `<div class="tile" data-m="${mi}">${poster(m.Id, m.Title)}<div class="tile-tools"><button class="rm" title="Take out">${icon.x}</button></div><div class="cap">${esc(m.Title)}</div></div>`).join('')}</div></div>`; }).join('')}
+      <h3 class="block-title">Letterboxd lists for ${esc(name)} only</h3>
+      <p class="note">Lists switched off for everyone (Shelves page) that ${esc(name)} gets anyway.</p>
+      <div class="tags">${e.ListsOn.map(f => { const l = d.ListsOff.find(x => x.File === f); return `<span class="tag">${esc(l ? l.Name : f)} <button class="btn quiet list-rm" data-f="${esc(f)}" title="Take away">✕</button></span>`; }).join('')}</div>
+      <div class="inline" style="margin:8px 0"><select id="sh-list-add"><option value="">Add a list…</option>${d.ListsOff.filter(l => !e.ListsOn.includes(l.File)).map(l => `<option value="${esc(l.File)}">${esc(l.Name)} (${esc(l.Section)})</option>`).join('')}</select></div>
+      ${e.Hidden.length ? `<h3 class="block-title">Hidden from ${esc(name)}</h3><table class="list">${e.Hidden.map(h => `<tr><td>${esc(h.startsWith('family:') ? 'All: ' + (fam[h.slice(7)] || h.slice(7)) : (byKey[h]?.Title || h.replace(/^\w+:/, '').replace(/\.json$/, '')))}</td><td style="text-align:right"><button class="btn quiet unhide" data-k="${esc(h)}">Show again</button></td></tr>`).join('')}</table>` : ''}
+      <h3 class="block-title">All their shelves <span class="note">${set.Shelves.length}, the TV picks from these</span></h3>
+      ${Object.entries(groups).map(([f, list]) => `<div class="fam"><h4 class="row-name">${esc(fam[f] || f)} <span class="note">${list.length}</span> ${['popular', 'own'].includes(f) ? '' : `<button class="btn quiet hide-family" data-f="${esc(f)}">Hide all for ${esc(name)}</button>`}</h4>
+        ${list.slice().sort((a, b) => b.Weight - a.Weight).map(s => shelfRow(s)).join('')}</div>`).join('')}`;
+
+    seg($('#sh-kind'), kind, v => { kind = v; draw(); });
+    checkPosters(box);
+    $('#sh-again').onclick = async () => { await load(); draw(); };
+    $$('details.shelf', box).forEach(el => el.ontoggle = () => {
+      const k = el.dataset.key;
+      if (el.open && !open.has(k)) { open.add(k); const s = byKey[k]; if (s && !$('.strip', el)) { el.insertAdjacentHTML('beforeend', strip(s.Items)); checkPosters(el); } }
+      if (!el.open) open.delete(k);
+    });
+    const keyOf = b => b.closest('[data-key]')?.dataset.key || b.closest('[data-pin]')?.dataset.pin;
+    $$('.pin', box).forEach(b => b.onclick = ev => { ev.preventDefault(); const k = keyOf(b); e.Pinned.push(k); e.Hidden = e.Hidden.filter(h => h !== k); save('Pinned'); });
+    $$('.unpin', box).forEach(b => b.onclick = ev => { ev.preventDefault(); const k = keyOf(b); e.Pinned = e.Pinned.filter(p => p !== k); save('Unpinned'); });
+    $$('.hide', box).forEach(b => b.onclick = ev => { ev.preventDefault(); const k = keyOf(b); e.Hidden.push(k); e.Pinned = e.Pinned.filter(p => p !== k); save(`Hidden from ${name}`); });
+    $$('.hide-family', box).forEach(b => b.onclick = () => { e.Hidden.push('family:' + b.dataset.f); save(`Hidden from ${name}`); });
+    $$('.unhide', box).forEach(b => b.onclick = () => { e.Hidden = e.Hidden.filter(h => h !== b.dataset.k); save('Shown again'); });
+    $$('[data-pin] .mv', box).forEach(b => b.onclick = () => {
+      const i = e.Pinned.indexOf(b.closest('[data-pin]').dataset.pin), to = i + Number(b.dataset.d);
+      if (to < 0 || to >= e.Pinned.length) return;
+      [e.Pinned[i], e.Pinned[to]] = [e.Pinned[to], e.Pinned[i]]; save('Moved');
+    });
+    $$('.list-rm', box).forEach(b => b.onclick = () => { e.ListsOn = e.ListsOn.filter(f => f !== b.dataset.f); e.Pinned = e.Pinned.filter(p => p !== 'list:' + b.dataset.f); save('List taken away'); });
+    $('#sh-list-add').onchange = ev => { if (!ev.target.value) return; e.ListsOn.push(ev.target.value); save(`List on for ${name}`); };
+    $('#sh-own-add').onclick = () => { e.Own.push({ Key: '', Title: 'Picked for you', Kind: kind === 'Movies' ? 'movie' : 'series', Items: [] }); draw(); $('.row-edit:last-of-type .own-title', box)?.focus(); };
+    $$('[data-own]', box).forEach(el => {
+      const o = e.Own[Number(el.dataset.own)];
+      $('.own-title', el).onchange = ev => { o.Title = ev.target.value; save('Renamed'); };
+      $('.own-rm', el).onclick = () => { e.Own.splice(e.Own.indexOf(o), 1); save('Shelf deleted'); };
+      $$('.tile', el).forEach(t => $('.rm', t).onclick = () => { o.Items.splice(Number(t.dataset.m), 1); save('Taken out'); });
+      const panel = $('.picker', el), input = $('input', panel), results = $('.results', panel);
+      let timer = null;
+      $('.add-btn', el).onclick = () => { panel.classList.toggle('hidden'); if (!panel.classList.contains('hidden')) input.focus(); };
+      input.oninput = () => {
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (!q) { results.innerHTML = ''; return; }
+        timer = setTimeout(async () => {
+          const r = await call('GET', '/api/movies?' + new URLSearchParams({ q, take: 12, kind: o.Kind === 'series' ? 'series' : 'movie' }));
+          if (input.value.trim() !== q) return;
+          results.innerHTML = r.Items.map((m, i) => `<button class="result" data-i="${i}" ${o.Items.some(x => x.Id === m.Id) ? 'disabled' : ''}>${poster(m.Id, m.Title)}<div class="what"><div>${esc(m.Title)} <span class="y" style="color:var(--faint)">${m.Year ?? ''}</span></div></div></button>`).join('') || '<div class="note" style="padding:10px 12px">Nothing in the library matches.</div>';
+          checkPosters(results);
+          $$('.result', results).forEach(b => b.onclick = () => { const m = r.Items[Number(b.dataset.i)]; o.Items.push({ Id: m.Id, Title: m.Title, Year: m.Year }); save('Added'); });
+        }, 180);
+      };
+    });
+  };
+  draw();
+}
+
 // ---------- editing someone's rows ----------
 const icon = {
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"/></svg>',

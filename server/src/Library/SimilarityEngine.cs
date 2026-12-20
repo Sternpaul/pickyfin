@@ -70,20 +70,34 @@ namespace Pickyfin.Server.Library
         // Keyword weight for similarity (set by PlaylistEngine per config; default 0 = off).
         public double KeywordWeight { get; set; } = 0.0;
 
+        /// <summary>The keyword weight the rows, the admin page's related titles and the TV app's all use.</summary>
+        public const double StandardKeywordWeight = 0.10;
+
+        /// <summary>
+        /// Keeps each title's people between calls. Only for one pass over titles that don't change
+        /// meanwhile (the TV app's related titles go through every pair once); off by default, as
+        /// a long-lived engine would keep every title it was ever given.
+        /// </summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<MovieMetadata, HashSet<string>>? CrewCache { get; set; }
+
+        private HashSet<string> Crew(MovieMetadata m)
+        {
+            if (CrewCache?.TryGetValue(m, out var known) == true) return known;
+            var crew = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(m.Director)) foreach (var d in m.Director.Split(',')) crew.Add(d.Trim());
+            if (!string.IsNullOrWhiteSpace(m.Cast)) foreach (var c in m.Cast.Split(',')) crew.Add(c.Trim());
+            CrewCache?.TryAdd(m, crew);
+            return crew;
+        }
+
         private double CalculateCrewSimilarity(MovieMetadata a, MovieMetadata b)
         {
-            var crewA = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var crewB = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            if (!string.IsNullOrWhiteSpace(a.Director)) foreach (var d in a.Director.Split(',')) crewA.Add(d.Trim());
-            if (!string.IsNullOrWhiteSpace(a.Cast)) foreach (var c in a.Cast.Split(',')) crewA.Add(c.Trim());
-
-            if (!string.IsNullOrWhiteSpace(b.Director)) foreach (var d in b.Director.Split(',')) crewB.Add(d.Trim());
-            if (!string.IsNullOrWhiteSpace(b.Cast)) foreach (var c in b.Cast.Split(',')) crewB.Add(c.Trim());
+            var crewA = Crew(a);
+            var crewB = Crew(b);
 
             if (crewA.Count == 0 || crewB.Count == 0) return 0.0;
 
-            var intersection = crewA.Intersect(crewB).Count();
+            var intersection = crewA.Count <= crewB.Count ? crewA.Count(crewB.Contains) : crewB.Count(crewA.Contains);
             
             // Just one shared actor/director is a strong signal, so we don't use strict Jaccard here.
             // Let's cap at 3 shared people for a 1.0 score.

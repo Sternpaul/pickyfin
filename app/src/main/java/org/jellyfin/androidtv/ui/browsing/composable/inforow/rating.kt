@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import org.jellyfin.androidtv.R
@@ -87,4 +88,22 @@ fun PickyfinInfoRowScores(item: BaseItemDto) {
 		}
 	}
 	if (item.criticRating == null) found?.rottenTomatoes?.let { InfoRowCriticRating(it / 100f) }
+}
+
+/**
+ * The best Letterboxd list the title is on, from Pickyfin Server (e.g. "#12 Top 100 German
+ * Films"), and how many more it's on. Nothing when it's on none or Pickyfin isn't there.
+ */
+@Composable
+fun PickyfinInfoRowLists(item: BaseItemDto) {
+	val data = koinInject<org.jellyfin.androidtv.pickyfin.PickyfinData>()
+	val lists = remember(item.id) { data.current()?.lists(item.id).orEmpty() }
+	val (name, place) = lists.firstOrNull() ?: return
+	InfoRowItem(contentDescription = stringResource(R.string.pickyfin_on_lists)) {
+		Text(buildString {
+			if (place > 0) append("#").append(place).append(' ')
+			append(name)
+			if (lists.size > 1) append("  +").append(lists.size - 1)
+		})
+	}
 }

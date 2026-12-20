@@ -22,7 +22,8 @@ class HomeFragmentHelper(
 	private val userPreferences: UserPreferences,
 ) {
 	fun loadRecentlyAdded(userViews: Collection<BaseItemDto>): HomeFragmentRow {
-		return HomeFragmentLatestRow(userRepository, userViews)
+		// Pickyfin: "Popular this week" (Letterboxd) and "Trending this week" in place of "Recently added"
+		return org.jellyfin.androidtv.pickyfin.PickyfinPopularRow(userRepository, userViews)
 	}
 
 	fun loadResume(title: String, includeMediaTypes: Collection<MediaType>): HomeFragmentRow {

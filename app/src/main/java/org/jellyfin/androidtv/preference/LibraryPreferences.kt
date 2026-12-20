@@ -22,6 +22,8 @@ class LibraryPreferences(
 		val imageType = enumPreference("ImageType", ImageType.POSTER)
 		val gridDirection = enumPreference("GridDirection", GridDirection.HORIZONTAL)
 		val enableSmartScreen = booleanPreference("SmartScreen", false)
+		// Pickyfin: Movies and Shows libraries open on Pickyfin's shelves
+		val pickyfinShelves = booleanPreference("PickyfinShelves", true)
 
 		// Filters
 		val filterFavoritesOnly = booleanPreference("FilterFavoritesOnly", false)

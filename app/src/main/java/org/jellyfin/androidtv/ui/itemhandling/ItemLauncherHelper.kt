@@ -35,7 +35,10 @@ object ItemLauncherHelper {
 		CollectionType.MOVIES, CollectionType.TVSHOWS -> {
 			val preferencesRepository by KoinJavaComponent.inject<PreferencesRepository>(PreferencesRepository::class.java)
 			val preferences = preferencesRepository.loadLibraryPreferences(requireNotNull(item.displayPreferencesId))
-			if (preferences[LibraryPreferences.enableSmartScreen]) Destinations.librarySmartScreen(item)
+			// Pickyfin: its shelves when they're on for this library and Pickyfin Server wrote some
+			if (preferences[LibraryPreferences.pickyfinShelves] && org.jellyfin.androidtv.pickyfin.PickyfinLibraryFragment.hasShelves(item))
+				org.jellyfin.androidtv.pickyfin.PickyfinLibraryFragment.destination(item)
+			else if (preferences[LibraryPreferences.enableSmartScreen]) Destinations.librarySmartScreen(item)
 			else Destinations.libraryBrowser(item, null)
 		}
 
