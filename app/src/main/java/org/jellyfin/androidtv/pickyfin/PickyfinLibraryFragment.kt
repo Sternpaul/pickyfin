@@ -10,7 +10,10 @@ import kotlinx.serialization.json.Json
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.constant.ChangeTriggerType
+import androidx.leanback.widget.OnItemViewClickedListener
 import org.jellyfin.androidtv.ui.GridButton
+import org.jellyfin.androidtv.ui.itemhandling.GridButtonBaseRowItem
+import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.browsing.BrowseRowDef
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
 import org.jellyfin.androidtv.ui.browsing.EnhancedBrowseFragment
@@ -37,7 +40,9 @@ import kotlin.random.Random
 class PickyfinLibraryFragment : EnhancedBrowseFragment() {
 	private val api by inject<ApiClient>()
 	private val userRepository by inject<UserRepository>()
+	private val navigationRepository by inject<NavigationRepository>()
 	private var addedShelves = false
+	private var kind: String? = null
 
 	override fun setupQueries(rowLoader: RowLoader) {
 		val folder = mFolder
@@ -53,7 +58,8 @@ class PickyfinLibraryFragment : EnhancedBrowseFragment() {
 			mRows.add(BrowseRowDef(getString(R.string.lbl_continue_watching), BrowsingUtils.createResumeItemsRequest(folder.id, BaseItemKind.MOVIE), 0, arrayOf(ChangeTriggerType.MoviePlayback)))
 		}
 		rowLoader.loadRows(mRows)
-		addShelves(folder, if (series) PickyfinShelves.SERIES else PickyfinShelves.MOVIES)
+		kind = if (series) PickyfinShelves.SERIES else PickyfinShelves.MOVIES
+		addShelves(folder, kind!!)
 	}
 
 	private fun addShelves(folder: BaseItemDto, kind: String) {
@@ -75,11 +81,22 @@ class PickyfinLibraryFragment : EnhancedBrowseFragment() {
 		buttons.add(GridButton(GRID, getString(if (kind == BaseItemKind.SERIES) R.string.pickyfin_all_shows else R.string.pickyfin_all_movies)))
 		buttons.add(GridButton(GENRES, getString(R.string.lbl_genres)))
 		buttons.add(GridButton(BY_LETTER, getString(R.string.lbl_by_letter)))
+		val set = PickyfinShelves.current(if (kind == BaseItemKind.SERIES) PickyfinShelves.SERIES else PickyfinShelves.MOVIES)
+		if (set != null && set.lists.any { set.inLibrary(it, mFolder?.id).isNotEmpty() })
+			buttons.add(GridButton(PickyfinShelves.LISTS, getString(R.string.pickyfin_lists)))
 		rowAdapter.add(0, ListRow(HeaderItem(getString(R.string.lbl_views)), buttons))
 	}
 
 	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
 		super.onViewCreated(view, savedInstanceState)
+		// "See all" at the end of a list's shelf: the whole list
+		mClickedListener.registerListener(OnItemViewClickedListener { _, item, _, _ ->
+			val kind = kind ?: return@OnItemViewClickedListener
+			if (item is GridButton && item.id == PickyfinShelves.LISTS)
+				navigationRepository.navigate(PickyfinListsFragment.destination(kind, mFolder?.id))
+			val button = (item as? GridButtonBaseRowItem)?.gridButton as? SeeAllButton ?: return@OnItemViewClickedListener
+			navigationRepository.navigate(PickyfinListFragment.destination(kind, button.shelf, button.library))
+		})
 		// Start on the first row below the buttons, once the rows had a moment to load
 		view.postDelayed({
 			if (isAdded && mRowsFragment != null && mRowsFragment.selectedPosition == 0 && mRowsAdapter.size() > 1)

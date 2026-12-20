@@ -54,12 +54,17 @@ public sealed record Shelf(string Key, string Title, string Family, double Weigh
     public string? Progress { get; init; }
     /// <summary>A short note for the admin page: how many there are, what it's from.</summary>
     public string? Note { get; init; }
+    /// <summary>A list's whole order in the library, watched ones too: the TV's "See all".</summary>
+    public List<Guid> All { get; init; } = new();
 }
 
 /// <summary>Everything for one person and one kind (films or series). The TV picks from it on every visit.</summary>
 public sealed record ShelfSet(List<Shelf> Shelves, List<string> Pinned, List<string> Constant, List<string> Personal)
 {
     public static readonly ShelfSet Empty = new(new(), new(), new(), new());
+    /// <summary>Every list with titles in the library, for the TV's Lists page: Family is its
+    /// section, Progress "seen/in library", All its order. Not shelves: never drawn.</summary>
+    public List<Shelf> Lists { get; init; } = new();
     public Shelf? Find(string key) => Shelves.FirstOrDefault(s => s.Key == key);
 }
 
@@ -269,6 +274,7 @@ public static class Shelves
 
         // ---- Letterboxd lists, and the ones they've started ----
         var continued = new List<(Shelf Shelf, double Done)>();
+        var overview = new List<Shelf>();
         if (!familiesOff.Contains("lists") || !familiesOff.Contains("continue"))
         {
             var matcher = new Charts.Matcher(titles);
@@ -281,6 +287,10 @@ public static class Shelves
                     .Select(m => series ? (m.Imdb is null ? null : matcher.Find(m with { Tmdb = null })) : matcher.Find(m))
                     .Where(i => i is { } id && byId.ContainsKey(id)).Select(i => byId[i!.Value]).DistinctBy(t => t.ItemId).ToList();
                 if (inLibrary.Count == 0) continue;
+                var whole = inLibrary.Where(Allowed).Select(t => t.ItemId).ToList();
+                if (whole.Count > 0 && !familiesOff.Contains("lists") && !hidden.Contains(ListKey(list.File)))
+                    overview.Add(new Shelf(ListKey(list.File), list.Name, list.Section, 1, new())
+                    { All = whole, Progress = $"{inLibrary.Count(t => IsWatched(t) && Allowed(t))}/{whole.Count}" });
                 var unwatched = inLibrary.Where(t => !IsWatched(t) && Allowed(t)).ToList();
                 var key = ListKey(list.File);
                 var min = series ? 5 : MinTitles;
@@ -290,7 +300,7 @@ public static class Shelves
                 {
                     var items = list.Ranked ? unwatched.Take(Cap).Select(t => t.ItemId).ToList() : Sample(unwatched);
                     var weight = (list.Ranked ? 1.0 : 0.8) * MomentBoost(Array.Empty<string>(), list.Name);
-                    shelves.Add(new Shelf(key, list.Name, "lists", Math.Round(weight, 2), items) { Note = note });
+                    shelves.Add(new Shelf(key, list.Name, "lists", Math.Round(weight, 2), items) { Note = note, All = whole });
                 }
                 // Started: a fifth or more seen (at least 5), and some left
                 var seen = inLibrary.Count(IsWatched);
@@ -299,7 +309,7 @@ public static class Shelves
                 {
                     var rest = unwatched.Take(Cap).Select(t => t.ItemId).ToList();
                     continued.Add((new Shelf(ckey, "Continue: " + list.Name, "continue", 1.5, rest)
-                    { Progress = $"{seen}/{inLibrary.Count}", Note = $"{seen} of {inLibrary.Count} watched" }, seen / (double)inLibrary.Count));
+                    { Progress = $"{seen}/{inLibrary.Count}", Note = $"{seen} of {inLibrary.Count} watched", All = whole }, seen / (double)inLibrary.Count));
                 }
             }
             foreach (var (shelf, _) in continued.OrderByDescending(c => c.Done).Take(4))
@@ -429,7 +439,8 @@ public static class Shelves
             .SelectMany(g => g.OrderByDescending(x => x.Weight).ThenByDescending(x => x.Items.Count).Skip(FamilyCaps[g.Key]))
             .Select(x => x.Key).ToHashSet();
         shelves.RemoveAll(x => drop.Contains(x.Key));
-        return new ShelfSet(shelves, pinned.Distinct().ToList(), constant, personal.Where(k => !pinned.Contains(k)).Distinct().ToList());
+        return new ShelfSet(shelves, pinned.Distinct().ToList(), constant, personal.Where(k => !pinned.Contains(k)).Distinct().ToList())
+        { Lists = overview };
     }
 
     /// <summary>
@@ -480,7 +491,12 @@ public static class Shelves
             ["k"] = x.Key, ["t"] = x.Title, ["f"] = x.Family, ["w"] = x.Weight,
             ["i"] = x.Items.Select(Number).ToArray(),
             ["o"] = x.Time, ["u"] = x.KeepWatched ? 1 : null, ["p"] = x.Progress,
+            ["a"] = x.All.Count > 0 ? x.All.Select(Number).ToArray() : null,
         }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
+        var lists = set.Lists.Select(x => new Dictionary<string, object?>
+        {
+            ["k"] = x.Key, ["t"] = x.Title, ["s"] = x.Family, ["p"] = x.Progress, ["a"] = x.All.Select(Number).ToArray(),
+        }).ToList();
         var libs = new List<string>();
         var lib = index.OrderBy(kv => kv.Value).Select(kv => string.Join(",",
             (libraries?.Invoke(kv.Key) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -489,7 +505,7 @@ public static class Shelves
         return JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["ids"] = ids.ToString(), ["pinned"] = set.Pinned, ["constant"] = set.Constant, ["personal"] = set.Personal, ["shelves"] = shelves,
-            ["libs"] = libs, ["lib"] = string.Join(";", lib),
+            ["lists"] = lists, ["libs"] = libs, ["lib"] = string.Join(";", lib),
         });
     }
 

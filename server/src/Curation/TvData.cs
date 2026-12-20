@@ -31,7 +31,9 @@ namespace Pickyfin.Server.Curation;
 /// - at: when it was written (UTC)
 /// - shelves.movie, shelves.series: the shelves for the library pages, as JSON (Shelves.ToJson):
 ///   "ids" (32 hex digits each, like ids above), "shelves" (k key, t title, f family, w weight,
-///   i titles by number, o "d"/"n" day or night, u 1 = keep watched ones, p progress), and
+///   i titles by number, o "d"/"n" day or night, u 1 = keep watched ones, p progress, a a
+///   list's whole order for "See all"), lists (every list in the library for the Lists page:
+///   k, t, s section, p "seen/count", a its order), and
 ///   "pinned", "constant", "personal" (shelf keys). Missing when shelves are off.
 /// - lists: names of Letterboxd lists, one a line; onlists: per title (in the order of ids) the
 ///   lists it's on, "list.place" (place 0: not a ranked list), comma-separated, ";" between titles

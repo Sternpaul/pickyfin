@@ -50,4 +50,11 @@
     <string name="pickyfin_popular_in">Popular this week in %1$s</string>
     <string name="pickyfin_trending_in">Trending this week in %1$s</string>
     <string name="pickyfin_on_lists">On the lists</string>
+    <string name="pickyfin_see_all">See all %1$d</string>
+    <string name="pickyfin_list_part">%1$s · %2$d–%3$d of %4$d</string>
+    <string name="pickyfin_list_seen">%1$s seen</string>
+    <string name="pickyfin_lists">Lists</string>
+    <string name="pickyfin_lists_started">Started</string>
+    <string name="pickyfin_list_count">%1$d in the library</string>
+    <string name="pickyfin_list_count_seen">%1$d of %2$d seen</string>
 </resources>

@@ -59,6 +59,7 @@ class PickyfinTests : FunSpec({
 			"shelves":[{"k":"popular","t":"Popular this week","f":"popular","w":1,"i":[1,0],"u":1},
 			{"k":"moment:christmas","t":"Christmas","f":"moment","w":9,"i":[0],"o":"d"},
 			{"k":"continue:x.json","t":"Continue: X","f":"continue","w":1.5,"i":[1],"p":"8/20"}],
+			"lists":[{"k":"list:x.json","t":"X","s":"Official","p":"1/2","a":[1,0]}],
 			"libs":["0a1b2c3d4e5f60718293a4b5c6d7e8f9"],"lib":";0"}"""
 		val entry = PickyfinData.parse(java.util.UUID.randomUUID(), 5L, mapOf("v" to "1", "ids" to hex(a) + hex(b),
 			"shelves.movie" to shelves, "lists" to "Top 100 German Films\nThe Criterion Collection", "onlists" to "0.12,1.0;"))!!
@@ -72,6 +73,9 @@ class PickyfinTests : FunSpec({
 		val library = java.util.UUID.fromString("0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9")
 		set.inLibrary(set.find("popular")!!, library) shouldBe listOf(a, b)
 		set.inLibrary(set.find("popular")!!, java.util.UUID.randomUUID()) shouldBe listOf(b)
+		// The Lists page and "See all"
+		set.lists.single().run { title shouldBe "X"; family shouldBe "Official"; all shouldBe listOf(a, b); progress shouldBe "1/2" }
+		set.findList("list:x.json")!!.all shouldBe listOf(a, b)
 		entry.shelves.containsKey(PickyfinShelves.SERIES) shouldBe false
 		entry.lists(a) shouldBe listOf("Top 100 German Films" to 12, "The Criterion Collection" to 0)
 		entry.lists(b) shouldBe emptyList()

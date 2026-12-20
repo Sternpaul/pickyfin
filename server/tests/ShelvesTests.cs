@@ -146,6 +146,14 @@ public class ShelvesTests
         var go = set.Find("continue:top-heists.json")!;
         Assert.Equal("8/20", go.Progress);
         Assert.Equal("Heist 11", titles.First(t => t.ItemId == go.Items[0]).Title);
+        // "See all": the whole list in its order, watched ones too
+        Assert.Equal(20, go.All.Count);
+        Assert.Equal("Heist 19", titles.First(t => t.ItemId == go.All[0]).Title);
+        Assert.Equal(go.All, set.Find("list:top-heists.json")!.All);
+        // The Lists page: every list in the library, with how many are seen
+        var overview = Assert.Single(set.Lists, l => l.Key == "list:top-heists.json");
+        Assert.Equal("8/20", overview.Progress);
+        Assert.Equal(go.All, overview.All);
         Assert.Contains("continue:top-heists.json", set.Personal);
         // and "More from" the director they keep watching
         Assert.DoesNotContain(set.Shelves, s => s.Key.StartsWith("more:")); // Ann's films were 0–5, not watched
@@ -197,6 +205,8 @@ public class ShelvesTests
         Assert.Equal(0, ids.Length % 32);
         var popular = root.GetProperty("shelves").EnumerateArray().First(s => s.GetProperty("k").GetString() == "popular");
         Assert.Equal(1, popular.GetProperty("u").GetInt32());
+        Assert.False(popular.TryGetProperty("a", out _));
+        Assert.Equal(JsonValueKind.Array, root.GetProperty("lists").ValueKind);
         var first = popular.GetProperty("i")[0].GetInt32();
         Assert.Equal(set.Find("popular")!.Items[0], Guid.ParseExact(ids.Substring(first * 32, 32), "N"));
         Assert.Equal("moment:christmas", root.GetProperty("pinned")[0].GetString());

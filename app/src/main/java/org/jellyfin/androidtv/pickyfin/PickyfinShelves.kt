@@ -48,7 +48,13 @@ data class Shelf(
 	val keepWatched: Boolean = false,
 	/** "Continue …": how far they are, e.g. "12/30". */
 	val progress: String? = null,
+	/** A Letterboxd list's whole order in the library, watched ones too ("See all"). */
+	val all: List<UUID> = emptyList(),
 )
+
+/** The last card of a list's shelf: opens the whole list ([PickyfinListFragment]). */
+class SeeAllButton(val shelf: Shelf, val library: UUID?, text: String) :
+	org.jellyfin.androidtv.ui.GridButton(PickyfinShelves.SEE_ALL, text, org.jellyfin.androidtv.R.drawable.ic_grid)
 
 /** One kind's shelves (films or series) for the signed-in user. */
 class ShelfSet(
@@ -58,9 +64,13 @@ class ShelfSet(
 	val personal: List<String>,
 	/** The libraries each title is in; a title missing here is shown everywhere. */
 	val libraries: Map<UUID, Set<UUID>> = emptyMap(),
+	/** Every Letterboxd list in the library, for the Lists page (family = its section). */
+	val lists: List<Shelf> = emptyList(),
 ) {
 	private val byKey = shelves.associateBy { it.key }
 	fun find(key: String): Shelf? = byKey[key]
+	/** A list by key: its shelf, or else its Lists page entry. */
+	fun findList(key: String): Shelf? = byKey[key]?.takeIf { it.all.isNotEmpty() } ?: lists.firstOrNull { it.key == key }
 
 	/** The shelf's titles that are in this library (all of them without a library). */
 	fun inLibrary(shelf: Shelf, library: UUID?): List<UUID> =
@@ -76,6 +86,10 @@ class ShelfSet(
 object PickyfinShelves {
 	const val MOVIES = "movie"
 	const val SERIES = "series"
+	/** GridButton id of "See all" (any other screen ignores it). */
+	const val SEE_ALL = 9301
+	/** GridButton id of "Lists" on the library page. */
+	const val LISTS = 9302
 	private const val PREFS = "pickyfin_shelves"
 	private const val REMEMBERED_VISITS = 3
 	/** Titles asked from Jellyfin at once (the ids go in the address). */
@@ -111,6 +125,7 @@ object PickyfinShelves {
 					time = s["o"]?.jsonPrimitive?.contentOrNull,
 					keepWatched = s["u"]?.jsonPrimitive?.intOrNull == 1,
 					progress = s["p"]?.jsonPrimitive?.contentOrNull,
+					all = (s["a"] as? JsonArray)?.mapNotNull { ids.getOrNull(it.jsonPrimitive.int) }.orEmpty(),
 				)
 			}
 			val libs = (root["libs"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf { l -> l.length == 32 }?.toUUID() }.orEmpty()
@@ -119,7 +134,20 @@ object PickyfinShelves {
 				val of = perTitle.getOrNull(i)?.split(',')?.mapNotNull { it.toIntOrNull()?.let(libs::getOrNull) }?.toSet()
 				if (of.isNullOrEmpty()) null else id to of
 			}.toMap()
-			ShelfSet(shelves, keys("pinned"), keys("constant"), keys("personal"), libraries)
+			val lists = (root["lists"] as? JsonArray).orEmpty().mapNotNull { element ->
+				val s = element as? JsonObject ?: return@mapNotNull null
+				val all = (s["a"] as? JsonArray)?.mapNotNull { ids.getOrNull(it.jsonPrimitive.int) }.orEmpty()
+				Shelf(
+					key = s["k"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+					title = s["t"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+					family = s["s"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+					weight = 1.0,
+					items = all,
+					progress = s["p"]?.jsonPrimitive?.contentOrNull,
+					all = all,
+				)
+			}
+			ShelfSet(shelves, keys("pinned"), keys("constant"), keys("personal"), libraries, lists)
 		} catch (error: Exception) {
 			Timber.w(error, "Pickyfin: shelves unreadable")
 			null
@@ -222,7 +250,16 @@ object PickyfinShelves {
 				emptyList()
 			}
 			if (items.isEmpty()) rows.remove(row)
-			else adapter.setItems(items = items, transform = { item, _ -> BaseItemDtoBaseRowItem(item) })
+			else {
+				adapter.setItems(items = items, transform = { item, _ -> BaseItemDtoBaseRowItem(item) })
+				// A list: its last card opens the whole list
+				val whole = set.inLibrary(shelf.copy(items = shelf.all), parentId)
+				if (whole.isNotEmpty()) adapter.add(
+					org.jellyfin.androidtv.ui.itemhandling.GridButtonBaseRowItem(
+						SeeAllButton(shelf, parentId, context.getString(org.jellyfin.androidtv.R.string.pickyfin_see_all, whole.size))
+					)
+				)
+			}
 		}
 		return row
 	}
