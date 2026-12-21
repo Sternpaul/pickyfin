@@ -542,12 +542,12 @@
   .result .why { font-size: 12px; color: var(--faint); white-space: nowrap; }
   .row-name:first-child { margin-top: 0; }
   .block-title { font: 600 16px/1.3 var(--sans); margin: 30px 0 6px; display: flex; gap: 12px; align-items: baseline; }
-  details.shelf { border-bottom: 1px solid var(--line); }
-  details.shelf summary { display: flex; gap: 10px; align-items: center; padding: 9px 0; cursor: pointer; list-style: none; flex-wrap: wrap; }
-  details.shelf summary::-webkit-details-marker { display: none; }
-  details.shelf summary .t { font-weight: 600; }
-  details.shelf summary .spacer { flex: 1; }
-  details.shelf summary .btn { padding: 4px 10px; font-size: 12.5px; }
+  details.shelfrow { border-bottom: 1px solid var(--line); }
+  details.shelfrow summary { display: flex; gap: 10px; align-items: center; padding: 9px 0; cursor: pointer; list-style: none; flex-wrap: wrap; }
+  details.shelfrow summary::-webkit-details-marker { display: none; }
+  details.shelfrow summary .t { font-weight: 600; }
+  details.shelfrow summary .spacer { flex: 1; }
+  details.shelfrow summary .btn { padding: 4px 10px; font-size: 12.5px; }
   .fam { margin-top: 18px; }
   .fam h4 { display: flex; gap: 10px; align-items: baseline; margin: 0 0 4px; }
   .block-title .note, .row-name .note { font-family: var(--sans); }
@@ -2605,7 +2605,7 @@ async function shelvesEditor(userId, name) {
     const set = d[kind], e = edits(), fam = families();
     const byKey = Object.fromEntries(set.Shelves.map(s => [s.Key, s]));
     const tag = s => s.Key === 'popular' ? 'always there' : e.Pinned.includes(s.Key) ? 'pinned by you' : set.Pinned.includes(s.Key) ? (s.Family === 'own' ? 'made by you' : 'time of year, pinned') : set.Personal.includes(s.Key) ? 'personal' : fam[s.Family] || s.Family;
-    const shelfRow = (s, tools = true) => `<details class="shelf" data-key="${esc(s.Key)}" ${open.has(s.Key) ? 'open' : ''}><summary><span class="t">${esc(s.Title)}</span> <span class="note">${esc(tag(s))} · ${esc(s.Note || s.Count + ' titles')}</span>
+    const shelfRow = (s, tools = true) => `<details class="shelfrow" data-key="${esc(s.Key)}" ${open.has(s.Key) ? 'open' : ''}><summary><span class="t">${esc(s.Title)}</span> <span class="note">${esc(tag(s))} · ${esc(s.Note || s.Count + ' titles')}</span>
         ${tools ? `<span class="spacer"></span>${e.Pinned.includes(s.Key) ? '<button class="btn quiet unpin">Unpin</button>' : s.Key !== 'popular' ? '<button class="btn quiet pin">Pin</button>' : ''}<button class="btn quiet hide">Hide</button>` : ''}</summary>
         ${open.has(s.Key) ? strip(s.Items) : ''}</details>`;
     const visit = set.Visit.map(k => byKey[k]).filter(Boolean);
@@ -2640,7 +2640,7 @@ async function shelvesEditor(userId, name) {
     seg($('#sh-kind'), kind, v => { kind = v; draw(); });
     checkPosters(box);
     $('#sh-again').onclick = async () => { await load(); draw(); };
-    $$('details.shelf', box).forEach(el => el.ontoggle = () => {
+    $$('details.shelfrow', box).forEach(el => el.ontoggle = () => {
       const k = el.dataset.key;
       if (el.open && !open.has(k)) { open.add(k); const s = byKey[k]; if (s && !$('.strip', el)) { el.insertAdjacentHTML('beforeend', strip(s.Items)); checkPosters(el); } }
       if (!el.open) open.delete(k);
