@@ -32,7 +32,9 @@ broad ones split by mood and decade), moods, occasions, how a title feels, where
 when it's set, countries, what it's based on, acclaim, decades and directors; from
 Letterboxd lists (read once a day from a [letterboxd-lists](https://github.com/Sternpaul/letterboxd-lists)
 service: official and famous lists, in their order, once 12 or more of a list's films
-are in the library and unwatched); from the time of year (Advent and Christmas,
+are in the library and unwatched, well-known and nearly complete ones more often than
+obscure ones, and ones that fit the person: their description, the countries they watch most,
+their audio language in Jellyfin and the country the server is set to); from the time of year (Advent and Christmas,
 Silvester, Karneval, Valentine's, Easter, Halloween, award season, Berlinale, Cannes,
 Venice, TIFF, the seasons, and your own); and "Popular this week" (Letterboxd) or
 "Trending this week" (TMDB, with a TMDB key). The **Shelves** page switches kinds of

@@ -33,11 +33,14 @@ public static class ShelvesApi
                 Trending = data.TrendingTv.Count, TrendingInLibrary = data.TrendingTv.Count(t => matcher.FindSeries(t) is not null),
                 Families = Shelves.Families.Select(f => new { f.Key, f.Name, f.About, Off = s.ShelfFamiliesOff.Contains(f.Key) }),
                 Sections = data.Lists.GroupBy(l => l.Section).Select(g => new { Name = g.Key, Lists = g.Count(), Off = s.ListSectionsOff.Contains(g.Key) }),
-                Lists = data.Lists.Select(l => new
+                Lists = data.Lists.Select(l =>
                 {
-                    l.File, l.Name, l.Section, l.Total, l.Ranked,
-                    InLibrary = data.Members.TryGetValue(l.File, out var m) ? m.Count(x => matcher.Find(x) is not null) : 0,
-                    On = Shelves.IsListOn(l, s),
+                    var inLibrary = data.Members.TryGetValue(l.File, out var m) ? m.Count(x => matcher.Find(x) is not null) : 0;
+                    return new
+                    {
+                        l.File, l.Name, l.Section, l.Total, l.Ranked, InLibrary = inLibrary, On = Shelves.IsListOn(l, s),
+                        Often = Shelves.HowOften(Shelves.ListImportance(l, inLibrary)),
+                    };
                 }),
                 Moments = Moments.BuiltIn.Select(m => new { m.Key, m.Name, m.When, Off = s.MomentsOff.Contains(m.Key), Now = m.Key == "seasons" || active.Contains(m.Key) }),
                 Today = today.ToString("yyyy-MM-dd"),

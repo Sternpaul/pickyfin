@@ -226,11 +226,61 @@ public class ShelvesTests
     {
         var titles = Library();
         var (names, on) = Shelves.OnLists(titles, Lists(titles), new ServerSettings());
-        Assert.Equal("Top 50 Heist Films", names);           // the report and adult list are off
+        Assert.Equal("Top Heist Films", names);           // the report and adult list are off
         var perTitle = on.Split(';');
         Assert.Equal(titles.Count, perTitle.Length);
         Assert.Equal("0.20", perTitle[0]);                    // Heist 0 is 20th
         Assert.Equal("", perTitle[25]);
+    }
+
+    [Theory]
+    [InlineData("Top 100 German Films", "Top German Films")]
+    [InlineData("Top 1,000 Films", "Top Films")]
+    [InlineData("Top 250 Films of the 1970s", "Top Films of the 1970s")]
+    [InlineData("Top 50 Most Obsessively Rewatched Horror Films", "Most Obsessively Rewatched Horror Films")]
+    [InlineData("Top 100 Best Picture Oscar Nominees with the Most Fans", "Best Picture Oscar Nominees with the Most Fans")]
+    [InlineData("2024 Top 50", "Top Films of 2024")]
+    [InlineData("2010s Top 250", "2010s Top 250")]
+    [InlineData("1001 Movies You Must See Before You Die", "1001 Movies You Must See Before You Die")]
+    [InlineData("IMDb Top 250", "IMDb Top 250")]
+    public void Top_lists_lose_their_number(string name, string title) => Assert.Equal(title, Shelves.ListTitle(name));
+
+    [Fact]
+    public void Lists_from_where_they_like_films_come_up_more()
+    {
+        var titles = Library();
+        foreach (var t in titles) (t.Countries, t.OriginalLanguage) = t.Title.StartsWith("Heist") ? ("Germany", "de") : ("United States of America", "en");
+        double Weight(BriefProfile? brief = null, string? language = null, string? country = null, bool seen = false) =>
+            Shelves.Build(new ShelfInput(MovieMetadata.MovieKind, titles, new HashSet<Guid>(), brief, seen ? titles.Take(6).ToList() : new List<MovieMetadata>(),
+                new HashSet<Guid>(), Lists(titles), new UserShelves(), June, Guid.Empty) { Language = language, Country = country }, new ServerSettings())
+            .Find("list:top-heists.json")!.Weight;
+        var plain = Weight();
+        var home = Weight(country: "Germany");
+        var named = Weight(new BriefProfile { Countries = { "Germany" }, Weights = { ["Germany"] = 3 } });
+        Assert.True(home > plain * 1.2);
+        Assert.True(Weight(language: "de") > home);
+        Assert.True(Weight(seen: true) > plain * 1.2);
+        Assert.True(named > home * 1.3);
+        Assert.Equal(plain, Weight(language: "en", country: "United States of America"));
+        Assert.True(Weight(new BriefProfile { LessSubcategories = { "Heist" } }) < plain);
+    }
+
+    [Theory]
+    [InlineData("ger", "de")]
+    [InlineData("deu", "de")]
+    [InlineData("de", "de")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Jellyfins_language_codes_are_read(string? code, string? language) => Assert.Equal(language, Origins.LanguageOfCode(code));
+
+    [Fact]
+    public void Known_and_complete_lists_matter_more()
+    {
+        double Of(string name, string section, int inLibrary) => Shelves.ListImportance(new("x.json", name, section, 100, true, false), inLibrary);
+        Assert.True(Of("IMDb Top 250", "Famous Community Lists", 80) > Of("Sigma movies", "Famous Community Lists", 80));
+        Assert.True(Of("Top 100 German Films", "By Country & Region", 90) > Of("Top 100 Greek Films", "By Country & Region", 15));
+        Assert.True(Of("Top 100 Greek Films", "By Country & Region", 15) > Of("Top 100 Films with the Most Fans by Free Members", "Most Fans Lists", 15));
+        Assert.Equal("rarely", Shelves.HowOften(Of("Something", "A new section", 5)));
     }
 
     [Fact]

@@ -2565,7 +2565,7 @@ async function loadShelves() {
   };
   const read = d.Fetched ? `Read ${ago(d.Fetched)}: ${d.Lists.length} lists, ${d.PopularInLibrary} of the ${d.Popular} popular films this week in the library` + (d.TrendingFetched ? `, ${d.TrendingInLibrary} of ${d.Trending} trending series` : ' (trending series need a TMDB key)') : 'Not read yet.';
   const row = (name, note, on, attrs) => `<div class="lib"><div class="grow"><div class="lib-name">${name}</div><div class="note">${note}</div></div><label class="switch"><input type="checkbox" ${attrs} ${on ? 'checked' : ''}><span></span></label></div>`;
-  const listRow = l => `<tr data-name="${esc((l.Name + ' ' + l.Section).toLowerCase())}"><td>${esc(l.Name)}${l.Ranked ? '' : ' <span class="note">· not ranked</span>'}</td><td class="note">${esc(l.Section)}</td><td class="note" style="text-align:right">${l.InLibrary} of ${l.Total || '?'}</td><td style="text-align:right"><label class="switch"><input type="checkbox" data-list="${esc(l.File)}" ${l.On ? 'checked' : ''}><span></span></label></td></tr>`;
+  const listRow = l => `<tr data-name="${esc((l.Name + ' ' + l.Section).toLowerCase())}"><td>${esc(l.Name)}${l.Ranked ? '' : ' <span class="note">· not ranked</span>'}</td><td class="note">${esc(l.Section)}</td><td class="note">${l.On ? esc(l.Often) : ''}</td><td class="note" style="text-align:right">${l.InLibrary} of ${l.Total || '?'}</td><td style="text-align:right"><label class="switch"><input type="checkbox" data-list="${esc(l.File)}" ${l.On ? 'checked' : ''}><span></span></label></td></tr>`;
   box.innerHTML = `
     <div class="settings">
       <div class="setting"><div><h3>Shelves on the TV</h3><p class="why">Movies and Shows libraries open on Pickyfin's shelves: Popular this week, the time of year, Letterboxd lists, kinds, moods… 10 to 14 of them, different on every visit. The big grid, genres and A–Z stay one click away. Off: the TV shows Jellyfin's own page.</p></div>
@@ -2583,10 +2583,10 @@ async function loadShelves() {
     <div class="setting" style="border-bottom:0"><div><h3>Your own</h3><p class="why">One a line: name; from (MM-DD); to (MM-DD); tags or keywords. Example: <code>Summer cinema; 07-01; 08-31; Road Movie, feel-good, beach</code></p></div>
       <div class="control"><textarea id="sh-custom" spellcheck="false" placeholder="Name; 07-01; 08-31; tag, tag">${esc(d.CustomMoments || '')}</textarea><div><button class="btn" id="sh-custom-save">Save</button></div></div></div>
     <h2 class="group-title">Letterboxd lists</h2>
-    <p class="why" style="max-width:68ch">A list becomes a shelf once 12 or more of its films are in the library and unwatched (ranked lists in their order). Lists someone has started become "Continue: …" for them. Monthly reports, anticipated films and archived lists are off unless you switch them on.</p>
+    <p class="why" style="max-width:68ch">A list becomes a shelf once 12 or more of its films are in the library and unwatched (ranked lists in their order). Lists someone has started become "Continue: …" for them. Well-known lists, and ones mostly in the library, come up more often than obscure ones (often, sometimes, rarely); for each person also the ones that fit them: their description, the countries they watch most, their audio language and the country set in Jellyfin. Monthly reports, anticipated films and archived lists are off unless you switch them on.</p>
     ${d.Sections.map(s => row(esc(s.Name), `${s.Lists} lists`, !s.Off, `data-section="${esc(s.Name)}"`)).join('')}
     <div style="margin:18px 0 8px"><input type="search" id="sh-filter" placeholder="Find a list" autocomplete="off" spellcheck="false"></div>
-    <table class="list" id="sh-lists"><tr><th>List</th><th>Section</th><th style="text-align:right">In the library</th><th></th></tr>
+    <table class="list" id="sh-lists"><tr><th>List</th><th>Section</th><th>Comes up</th><th style="text-align:right">In the library</th><th></th></tr>
       ${[...d.Lists].sort((a, b) => (b.InLibrary > 0) - (a.InLibrary > 0) || a.Section.localeCompare(b.Section) || a.Name.localeCompare(b.Name)).map(listRow).join('')}</table>`;
 
   $('#sh-on').onchange = e => put({ ShelvesOn: e.target.checked }, e.target.checked ? 'Shelves on' : 'Shelves off: the TVs show Jellyfin\'s page');

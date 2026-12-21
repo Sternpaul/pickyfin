@@ -82,7 +82,12 @@ public sealed record ShelfInput(
     Charts.Data Charts,
     UserShelves Edits,
     DateOnly Today,
-    Guid UserId);
+    Guid UserId)
+{
+    /// <summary>The audio language they set in Jellyfin ("de"), and the country the server is set to ("Germany").</summary>
+    public string? Language { get; init; }
+    public string? Country { get; init; }
+}
 
 /// <summary>
 /// Builds the shelves the TV's library pages rotate through: from the tags (kinds, moods, how a
@@ -158,6 +163,50 @@ public static class Shelves
 
     public static string ListKey(string file) => "list:" + file;
 
+    /// <summary>
+    /// A list's name on the TV: "Top 100 German Films" is "Top German Films", as the library
+    /// rarely has all 100. Numbers that belong to a name stay (1001 Movies…, IMDb Top 250).
+    /// </summary>
+    public static string ListTitle(string name)
+    {
+        var year = System.Text.RegularExpressions.Regex.Match(name, @"^(\d{4}) Top \d+$");
+        if (year.Success) return "Top Films of " + year.Groups[1].Value;
+        var top = System.Text.RegularExpressions.Regex.Match(name, @"^Top \d[\d,]* (.+)$");
+        if (!top.Success) return name;
+        var rest = top.Groups[1].Value;
+        // "Top 50 Most Rewatched…", "Top 100 Best Picture Nominees…": reads better without "Top"
+        return new[] { "Most ", "Fastest ", "Best ", "Popular " }.Any(w => rest.StartsWith(w, StringComparison.Ordinal)) ? rest : "Top " + rest;
+    }
+
+    /// <summary>How much a section of lists matters; ones not named here (new ones too) count 0.8.</summary>
+    private static readonly Dictionary<string, double> SectionWeight = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Core Lists"] = 1.4, ["By Genre & Style"] = 1.3, ["By Decade"] = 1.3, ["Festival Award Winners"] = 1.3, ["By Country & Region"] = 1.1,
+        ["Famous Community Lists"] = 0.6, ["Diverse Voices"] = 0.8, ["Year in Review"] = 0.7, ["Underseen Lists"] = 0.6,
+        ["Miscellaneous"] = 0.5, ["Most Fans Lists"] = 0.4,
+    };
+    /// <summary>Widely known lists, by words in their name.</summary>
+    private static readonly string[] KnownListWords =
+    {
+        "letterboxd top", "imdb", "sight & sound", "they shoot pictures", "1001 movies", "criterion", "afi's", "roger ebert",
+        "new york times", "empire's", "best picture (", "palme d'or winners",
+    };
+
+    /// <summary>
+    /// How often a list comes up next to the others, about 0.2 to 3.3: widely known ones most, then
+    /// by section, and more the more of it is in the library (a list with a tenth of its films
+    /// there comes up about a third as often as a complete one).
+    /// </summary>
+    public static double ListImportance(Charts.ListInfo list, int inLibrary)
+    {
+        var known = !DefaultSectionsOff.Contains(list.Section, StringComparer.OrdinalIgnoreCase)
+            && KnownListWords.Any(w => list.Name.Replace('’', '\'').Contains(w, StringComparison.OrdinalIgnoreCase));
+        var part = list.Total > 0 ? Math.Min(1, inLibrary / (double)list.Total) : 0.5;
+        return (known ? 2.2 : SectionWeight.GetValueOrDefault(list.Section, 0.8)) * (0.4 + 1.1 * part);
+    }
+    /// <summary>The same in words, for the admin page.</summary>
+    public static string HowOften(double importance) => importance >= 1.5 ? "often" : importance >= 0.6 ? "sometimes" : "rarely";
+
     /// <summary>All shelves for one person and one kind.</summary>
     public static ShelfSet Build(ShelfInput input, ServerSettings s)
     {
@@ -223,6 +272,35 @@ public static class Shelves
             if (list.Any(t => brief.Subcategories.Contains(t, StringComparer.OrdinalIgnoreCase) || brief.Moods.Contains(t, StringComparer.OrdinalIgnoreCase))) return 1.6;
             if (list.Any(t => brief.LessSubcategories.Contains(t, StringComparer.OrdinalIgnoreCase) || brief.LessMoods.Contains(t, StringComparer.OrdinalIgnoreCase))) return 0.4;
             return 1;
+        }
+        // Where they like films from, 1 (a hint) to 3 (named in their description): the description,
+        // what they watch more of than the library would suggest, their audio language, the server's
+        // country. US and English films are most of any library: no hint
+        const string Us = "United States of America";
+        var origins = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        void Likes(string? origin, double much) { if (origin is not null) origins[origin] = Math.Max(much, origins.GetValueOrDefault(origin)); }
+        if (input.Country != Us) Likes(input.Country, 1);
+        if (input.Language != "en") Likes(input.Language, 1.5);
+        var seenFrom = input.History.SelectMany(m => Countries(m.Countries).Distinct()).GroupBy(c => c).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var (country, n) in seenFrom.Where(c => c.Key != Us && c.Value >= 5))
+        {
+            var usual = titles.Count(m => Countries(m.Countries).Contains(country)) / (double)Math.Max(titles.Count, 1);
+            if (n / (double)input.History.Count >= 2 * usual) Likes(country, 1.5);
+        }
+        foreach (var origin in (brief?.Countries ?? new()).Concat(brief?.Languages ?? new())) Likes(origin, brief!.WeightOf(origin));
+        double FromLiked(MovieMetadata m) => origins.Count == 0 ? 0 : Countries(m.Countries).Append(Origins.Language(m.OriginalLanguage) ?? "")
+            .Max(o => origins.GetValueOrDefault(o));
+        var usualFrom = titles.Select(FromLiked).DefaultIfEmpty(0).Average();
+        var usualTaste = titles.Select(Taste).DefaultIfEmpty(0).Average();
+
+        // How well a group of titles fits them next to the library as a whole: 0.5 (what they want
+        // less of) over 1 (no more than anything else) to about 3
+        double Fit(IReadOnlyCollection<MovieMetadata> members)
+        {
+            if (members.Count == 0) return 1;
+            var from = 1 + 0.5 * Math.Max(0, members.Average(FromLiked) - usualFrom);
+            var taste = Math.Clamp(1 + 0.8 * (members.Average(Taste) - usualTaste), 0.5, 1.6);
+            return Math.Clamp(from * taste, 0.5, 3);
         }
         static string? TimeOf(IEnumerable<string> tags)
         {
@@ -292,7 +370,7 @@ public static class Shelves
                 if (inLibrary.Count == 0) continue;
                 var whole = inLibrary.Where(Allowed).Select(t => t.ItemId).ToList();
                 if (whole.Count > 0 && !familiesOff.Contains("lists") && !hidden.Contains(ListKey(list.File)))
-                    overview.Add(new Shelf(ListKey(list.File), list.Name, list.Section, 1, new())
+                    overview.Add(new Shelf(ListKey(list.File), ListTitle(list.Name), list.Section, 1, new())
                     { All = whole, Progress = $"{inLibrary.Count(t => IsWatched(t) && Allowed(t))}/{whole.Count}" });
                 var unwatched = inLibrary.Where(t => !IsWatched(t) && Allowed(t)).ToList();
                 var key = ListKey(list.File);
@@ -302,8 +380,11 @@ public static class Shelves
                 if (!familiesOff.Contains("lists") && !hidden.Contains(key) && unwatched.Count >= (forced.Contains(key) ? 1 : min))
                 {
                     var items = list.Ranked ? unwatched.Take(Cap).Select(t => t.ItemId).ToList() : Sample(unwatched);
-                    var weight = (list.Ranked ? 1.0 : 0.8) * MomentBoost(Array.Empty<string>(), list.Name);
-                    shelves.Add(new Shelf(key, list.Name, "lists", Math.Round(weight, 2), items) { Note = note, All = whole });
+                    var fit = Fit(inLibrary);
+                    var importance = ListImportance(list, inLibrary.Count) * fit;
+                    note += $" · comes up {HowOften(importance)}{(fit >= 1.25 ? ", fits them" : "")}";
+                    var weight = importance * MomentBoost(Array.Empty<string>(), list.Name);
+                    shelves.Add(new Shelf(key, ListTitle(list.Name), "lists", Math.Round(weight, 2), items) { Note = note, All = whole });
                 }
                 // Started: a fifth or more seen (at least 5), and some left
                 var seen = inLibrary.Count(IsWatched);
@@ -311,7 +392,7 @@ public static class Shelves
                 if (!familiesOff.Contains("continue") && !hidden.Contains(ckey) && seen >= 5 && seen * 5 >= inLibrary.Count && unwatched.Count >= 3)
                 {
                     var rest = unwatched.Take(Cap).Select(t => t.ItemId).ToList();
-                    continued.Add((new Shelf(ckey, "Continue: " + list.Name, "continue", 1.5, rest)
+                    continued.Add((new Shelf(ckey, "Continue: " + ListTitle(list.Name), "continue", 1.5, rest)
                     { Progress = $"{seen}/{inLibrary.Count}", Note = $"{seen} of {inLibrary.Count} watched", All = whole }, seen / (double)inLibrary.Count));
                 }
             }
@@ -401,9 +482,11 @@ public static class Shelves
             Add("setera:" + era, "Set in " + era, "place", 0.5, open.Where(m => Era(m.SettingEra) == era).ToList(), Array.Empty<string>());
 
         // ---- Countries (not the US: that's most of it) ----
-        foreach (var country in Top(open.SelectMany(m => Countries(m.Countries)).Where(c => c != "United States of America"), 30))
-            Add("country:" + country.ToLowerInvariant(), $"{Upper(noun)} from {CountryName(country)}", "country", 0.6,
-                open.Where(m => Countries(m.Countries).Contains(country)).ToList(), Array.Empty<string>());
+        foreach (var country in Top(open.SelectMany(m => Countries(m.Countries)).Where(c => c != Us), 30))
+        {
+            var from = open.Where(m => Countries(m.Countries).Contains(country)).ToList();
+            Add("country:" + country.ToLowerInvariant(), $"{Upper(noun)} from {CountryName(country)}", "country", 0.6 * Fit(from), from, Array.Empty<string>());
+        }
 
         // ---- Based on ----
         foreach (var (basedOn, name) in new[] { ("true story", "True stories"), ("novel", "Based on novels"), ("comic", "From the comics"), ("play", "From the stage"), ("video game", "Based on video games"), ("remake", "Remakes") })
@@ -468,7 +551,7 @@ public static class Shelves
         var per = titles.Select(t => on.TryGetValue(t.ItemId, out var l)
             ? l.OrderBy(x => x.Rank).ThenBy(x => lists[x.List].Name).Take(perTitle).ToList() : null).ToList();
         foreach (var l in per.Where(l => l is not null)) foreach (var x in l!) used.TryAdd(x.List, used.Count);
-        var names = used.OrderBy(u => u.Value).Select(u => lists[u.Key].Name.Replace('\n', ' '));
+        var names = used.OrderBy(u => u.Value).Select(u => ListTitle(lists[u.Key].Name).Replace('\n', ' '));
         var text = string.Join(";", per.Select(l => l is null ? "" : string.Join(",", l.Select(x => $"{used[x.List]}.{x.Place}"))));
         return (string.Join("\n", names), text);
     }

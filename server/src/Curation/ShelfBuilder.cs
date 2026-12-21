@@ -73,6 +73,14 @@ public sealed class ShelfBuilder
                          .Select(f => f.ItemId!.Value).ToListAsync(cancellationToken))
                 watched.Add(id);
         }
+        // Where they're from, as far as Jellyfin knows: only a nudge, so never worth failing over
+        string? language = null, country = null;
+        try
+        {
+            language = Origins.LanguageOfCode((await _jellyfin.GetUsersAsync(cancellationToken)).FirstOrDefault(u => u.Id == user.UserId)?.AudioLanguage);
+            country = Origins.CountryOfCode(await _jellyfin.GetCountryCodeAsync(cancellationToken));
+        }
+        catch (Exception error) when (error is JellyfinException or HttpRequestException or JsonException) { }
         var ignored = user.IgnoredIds();
         var history = movies.Where(i => i.UserData is { Played: true } && !ignored.Contains(i.Id))
             .Where(i => user.CountHistoryFrom is null || (i.UserData!.LastPlayedDate ?? DateTime.MinValue) >= user.CountHistoryFrom)
@@ -85,7 +93,7 @@ public sealed class ShelfBuilder
         var charts = _charts.Current;
         ShelfSet Build(string kind, IEnumerable<JellyfinItem> visible) => Shelves.Build(new ShelfInput(
             kind, visible.Select(i => all.GetValueOrDefault(i.Id)).Where(m => m is not null).Select(m => m!).ToList(),
-            watched, brief, history, takenOut, charts, edits, today, user.UserId), s);
+            watched, brief, history, takenOut, charts, edits, today, user.UserId) { Language = language, Country = country }, s);
 
         var result = await Task.Run(() => new Result(Build(MovieMetadata.MovieKind, movies), Build(MovieMetadata.SeriesKind, series), DateTime.UtcNow,
             id => all.TryGetValue(id, out var m) ? m.Libraries : null), cancellationToken);

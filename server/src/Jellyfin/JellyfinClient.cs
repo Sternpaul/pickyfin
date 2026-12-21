@@ -4,7 +4,11 @@ using System.Text.Json.Serialization;
 
 namespace Pickyfin.Server.Jellyfin;
 
-public sealed record JellyfinUser(Guid Id, string Name, bool IsAdministrator, bool IsDisabled);
+public sealed record JellyfinUser(Guid Id, string Name, bool IsAdministrator, bool IsDisabled)
+{
+    /// <summary>The audio language they set in Jellyfin ("ger"); null = none.</summary>
+    public string? AudioLanguage { get; init; }
+}
 
 /// <summary>A movie as Jellyfin returns it, with only the fields this service reads.</summary>
 public sealed class JellyfinItem
@@ -125,6 +129,12 @@ public sealed class JellyfinClient
         public Guid Id { get; set; }
         public string Name { get; set; } = "";
         public PolicyDto? Policy { get; set; }
+        public ConfigurationDto? Configuration { get; set; }
+    }
+
+    private sealed class ConfigurationDto
+    {
+        public string? AudioLanguagePreference { get; set; }
     }
 
     private sealed class PolicyDto
@@ -143,7 +153,15 @@ public sealed class JellyfinClient
     public async Task<List<JellyfinUser>> GetUsersAsync(CancellationToken cancellationToken = default)
     {
         var users = await SendAsync<List<UserDto>>(Request(HttpMethod.Get, "/Users"), cancellationToken);
-        return users.Select(u => new JellyfinUser(u.Id, u.Name, u.Policy?.IsAdministrator ?? false, u.Policy?.IsDisabled ?? false)).ToList();
+        return users.Select(u => new JellyfinUser(u.Id, u.Name, u.Policy?.IsAdministrator ?? false, u.Policy?.IsDisabled ?? false)
+            { AudioLanguage = u.Configuration?.AudioLanguagePreference }).ToList();
+    }
+
+    /// <summary>The country Jellyfin fetches metadata for ("DE"): where the server's people most likely are.</summary>
+    public async Task<string?> GetCountryCodeAsync(CancellationToken cancellationToken = default)
+    {
+        using var document = await SendAsync<JsonDocument>(Request(HttpMethod.Get, "/System/Configuration"), cancellationToken);
+        return document.RootElement.TryGetProperty("MetadataCountryCode", out var c) ? c.GetString() : null;
     }
 
     /// <summary>All movies the given user may see, with their watch state.</summary>

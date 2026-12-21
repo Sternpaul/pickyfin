@@ -243,6 +243,29 @@ public static class Origins
         ["persian"] = "fa", ["farsi"] = "fa", ["turkish"] = "tr", ["hindi"] = "hi", ["hungarian"] = "hu", ["czech"] = "cs", ["arabic"] = "ar", ["hebrew"] = "he",
     };
 
+    /// <summary>Jellyfin's three-letter language codes (both kinds: "ger" and "deu").</summary>
+    private static readonly Dictionary<string, string> ThreeLetter = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["ger"] = "de", ["deu"] = "de", ["eng"] = "en", ["fre"] = "fr", ["fra"] = "fr", ["ita"] = "it", ["spa"] = "es", ["swe"] = "sv", ["dan"] = "da",
+        ["nor"] = "no", ["nob"] = "no", ["nno"] = "no", ["fin"] = "fi", ["ice"] = "is", ["isl"] = "is", ["jpn"] = "ja", ["kor"] = "ko", ["chi"] = "zh", ["zho"] = "zh",
+        ["pol"] = "pl", ["gre"] = "el", ["ell"] = "el", ["dut"] = "nl", ["nld"] = "nl", ["por"] = "pt", ["rus"] = "ru", ["rum"] = "ro", ["ron"] = "ro",
+        ["per"] = "fa", ["fas"] = "fa", ["tur"] = "tr", ["hin"] = "hi", ["hun"] = "hu", ["cze"] = "cs", ["ces"] = "cs", ["ara"] = "ar", ["heb"] = "he",
+    };
+    private static readonly Dictionary<string, string> CountryCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DE"] = "Germany", ["AT"] = "Austria", ["CH"] = "Switzerland", ["US"] = "United States of America", ["GB"] = "United Kingdom", ["IE"] = "Ireland",
+        ["FR"] = "France", ["IT"] = "Italy", ["ES"] = "Spain", ["PT"] = "Portugal", ["NL"] = "Netherlands", ["BE"] = "Belgium", ["SE"] = "Sweden",
+        ["DK"] = "Denmark", ["NO"] = "Norway", ["FI"] = "Finland", ["IS"] = "Iceland", ["PL"] = "Poland", ["CZ"] = "Czech Republic", ["HU"] = "Hungary",
+        ["GR"] = "Greece", ["RO"] = "Romania", ["TR"] = "Turkey", ["RU"] = "Russia", ["JP"] = "Japan", ["KR"] = "South Korea", ["CN"] = "China",
+        ["IN"] = "India", ["IR"] = "Iran", ["CA"] = "Canada", ["AU"] = "Australia", ["NZ"] = "New Zealand", ["MX"] = "Mexico", ["BR"] = "Brazil", ["AR"] = "Argentina",
+    };
+
+    /// <summary>"ger", "deu" or "de" → "de"; null when unknown or not set.</summary>
+    public static string? LanguageOfCode(string? code) =>
+        code is not null && ThreeLetter.TryGetValue(code.Trim(), out var two) ? two : Language(code);
+    /// <summary>"DE" → "Germany"; null when unknown or not set.</summary>
+    public static string? CountryOfCode(string? code) => code is null ? null : CountryCodes.GetValueOrDefault(code.Trim());
+
     /// <summary>A country, or null; regions give several (see <see cref="Countries"/>).</summary>
     public static string? Country(string? raw)
     {
