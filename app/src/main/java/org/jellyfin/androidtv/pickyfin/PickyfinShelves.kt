@@ -136,9 +136,12 @@ object PickyfinShelves {
 			}.toMap()
 			val lists = (root["lists"] as? JsonArray).orEmpty().mapNotNull { element ->
 				val s = element as? JsonObject ?: return@mapNotNull null
-				val all = (s["a"] as? JsonArray)?.mapNotNull { ids.getOrNull(it.jsonPrimitive.int) }.orEmpty()
+				val key = s["k"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+				// Left out when the list is a shelf too: its order is there
+				val all = (s["a"] as? JsonArray)?.mapNotNull { ids.getOrNull(it.jsonPrimitive.int) }
+					?: shelves.firstOrNull { it.key == key }?.all.orEmpty()
 				Shelf(
-					key = s["k"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+					key = key,
 					title = s["t"]?.jsonPrimitive?.contentOrNull.orEmpty(),
 					family = s["s"]?.jsonPrimitive?.contentOrNull.orEmpty(),
 					weight = 1.0,

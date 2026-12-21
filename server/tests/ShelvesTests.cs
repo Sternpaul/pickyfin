@@ -234,6 +234,19 @@ public class ShelvesTests
     }
 
     [Fact]
+    public void ListsJson_GivesNamesSectionsRankedAndKind()
+    {
+        var lists = Charts.ParseIndex("""
+            [{"name":"Top 100 Danish Films","section":"By Country & Region","json":"top-100-danish-films.json","size":100,"ranked":true,"type":"films"},
+             {"name":"Top 250 Miniseries","section":"Core Lists","json":"top-250-miniseries.json","size":250,"ranked":true,"type":"series"},
+             {"name":"1001 Movies You Must See Before You Die","section":"Famous Community Lists","json":"1001-movies.json","size":1001,"ranked":false,"type":"films"}]
+            """);
+        Assert.Equal(new Charts.ListInfo("top-100-danish-films.json", "Top 100 Danish Films", "By Country & Region", 100, true, false), lists["top-100-danish-films.json"]);
+        Assert.True(lists["top-250-miniseries.json"].Series);
+        Assert.False(lists["1001-movies.json"].Ranked);
+    }
+
+    [Fact]
     public void The_lists_directory_is_read_for_names_and_sections()
     {
         const string md = """

@@ -99,7 +99,8 @@ public static class Shelves
     private static readonly Dictionary<string, int> FamilyCaps = new()
     {
         ["kind"] = 45, ["kindmood"] = 30, ["kindera"] = 20, ["mood"] = 24, ["occasion"] = 4, ["feel"] = 8, ["place"] = 24,
-        ["country"] = 20, ["based"] = 6, ["acclaim"] = 3, ["decade"] = 12, ["people"] = 25, ["lists"] = 140, ["format"] = 2,
+        ["country"] = 20, ["based"] = 6, ["acclaim"] = 3, ["decade"] = 12, ["people"] = 25, ["format"] = 2,
+        // No cap for lists: each is its own, and a visit shows at most 3
     };
 
     /// <summary>Kinds of shelves, for switching off and for variety on the TV.</summary>
@@ -493,10 +494,13 @@ public static class Shelves
             ["o"] = x.Time, ["u"] = x.KeepWatched ? 1 : null, ["p"] = x.Progress,
             ["a"] = x.All.Count > 0 ? x.All.Select(Number).ToArray() : null,
         }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
+        // A list that is a shelf too has its order there already ("a" left out here)
+        var shelfKeys = set.Shelves.Where(x => x.All.Count > 0).Select(x => x.Key).ToHashSet();
         var lists = set.Lists.Select(x => new Dictionary<string, object?>
         {
-            ["k"] = x.Key, ["t"] = x.Title, ["s"] = x.Family, ["p"] = x.Progress, ["a"] = x.All.Select(Number).ToArray(),
-        }).ToList();
+            ["k"] = x.Key, ["t"] = x.Title, ["s"] = x.Family, ["p"] = x.Progress,
+            ["a"] = shelfKeys.Contains(x.Key) ? null : x.All.Select(Number).ToArray(),
+        }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)).ToList();
         var libs = new List<string>();
         var lib = index.OrderBy(kv => kv.Value).Select(kv => string.Join(",",
             (libraries?.Invoke(kv.Key) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

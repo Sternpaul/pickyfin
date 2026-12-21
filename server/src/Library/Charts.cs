@@ -8,8 +8,8 @@ namespace Pickyfin.Server.Library;
 /// Lists and charts from outside, read once a day and kept on disk:
 /// - Letterboxd lists from the letterboxd-lists service (ServerSettings.ListsUrl): its film index
 ///   (public/film-index/) has every film once with each list it's on and its place there, so a
-///   few files are read instead of hundreds of lists; names and sections come from its
-///   lists_directory.md
+///   few files are read instead of hundreds of lists; names, sections, ranked and films or
+///   series come from its lists.json (lists_directory.md on older ones)
 /// - Letterboxd's popular films this week (public/popular-this-week.json), in Letterboxd's order
 /// - TMDB's trending series this week, for the Shows pages (needs the TMDB key)
 /// Everything is matched to the library by TMDB id, then IMDb id.
@@ -147,17 +147,27 @@ public sealed partial class Charts
         }
         foreach (var m in members.Values) m.Sort((a, b) => a.Position.CompareTo(b.Position));
 
-        // Names and sections
-        var named = new Dictionary<string, (string Name, string Section, int Total)>(StringComparer.OrdinalIgnoreCase);
-        try { named = ParseDirectory(await client.GetStringAsync($"{baseUrl}/lists_directory.md", cancellationToken)); }
-        catch (HttpRequestException) { /* names from the file names then */ }
-
+        // Names, sections, whether ranked, films or series: lists.json, the service's index of
+        // its lists. Files it doesn't name (cut-down copies for import lists) are left out.
         into.Members = members;
-        into.Lists = members.Keys.Select(file =>
+        Dictionary<string, ListInfo>? index2 = null;
+        try { index2 = ParseIndex(await client.GetStringAsync($"{baseUrl}/lists.json", cancellationToken)); }
+        catch (Exception error) when (error is HttpRequestException or JsonException) { /* the older directory then */ }
+        if (index2 is { Count: > 0 })
         {
-            var (name, section, total) = named.TryGetValue(file, out var n) ? n : (NameFromFile(file), "Other", members[file].Count);
-            return new ListInfo(file, name, section, total, IsRanked(name), IsSeriesList(name));
-        }).OrderBy(l => l.Section).ThenBy(l => l.Name).ToList();
+            into.Lists = index2.Values.Where(l => members.ContainsKey(l.File)).OrderBy(l => l.Section).ThenBy(l => l.Name).ToList();
+        }
+        else
+        {
+            var named = new Dictionary<string, (string Name, string Section, int Total)>(StringComparer.OrdinalIgnoreCase);
+            try { named = ParseDirectory(await client.GetStringAsync($"{baseUrl}/lists_directory.md", cancellationToken)); }
+            catch (HttpRequestException) { /* names from the file names then */ }
+            into.Lists = members.Keys.Select(file =>
+            {
+                var (name, section, total) = named.TryGetValue(file, out var n) ? n : (NameFromFile(file), "Other", members[file].Count);
+                return new ListInfo(file, name, section, total, IsRanked(name), IsSeriesList(name));
+            }).OrderBy(l => l.Section).ThenBy(l => l.Name).ToList();
+        }
 
         using var popular = JsonDocument.Parse(await client.GetStringAsync($"{baseUrl}/public/popular-this-week.json", cancellationToken));
         into.Popular = popular.RootElement.EnumerateArray()
@@ -185,7 +195,29 @@ public sealed partial class Charts
     }
 
     /// <summary>
-    /// lists_directory.md: a table per section, a bold row starting each section, then a row per
+    /// lists.json: [{name, section, json, size, ranked, type: "films"/"series"}, …], one per list.
+    /// </summary>
+    public static Dictionary<string, ListInfo> ParseIndex(string json)
+    {
+        var result = new Dictionary<string, ListInfo>(StringComparer.OrdinalIgnoreCase);
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+        foreach (var l in doc.RootElement.EnumerateArray())
+        {
+            string? Text(string name) => l.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            var file = Text("json")?.Split('/').Last();
+            if (string.IsNullOrEmpty(file)) continue;
+            var name = Text("name") is { Length: > 0 } n ? n : NameFromFile(file);
+            var size = l.TryGetProperty("size", out var sz) && sz.TryGetInt32(out var si) ? si : 0;
+            var ranked = l.TryGetProperty("ranked", out var r) && r.ValueKind is JsonValueKind.True or JsonValueKind.False ? r.GetBoolean() : IsRanked(name);
+            var series = Text("type") is { } type ? type == "series" : IsSeriesList(name);
+            result.TryAdd(file, new ListInfo(file, name, Text("section") ?? "Other", size, ranked, series));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// lists_directory.md (older services without lists.json): a table per section, a bold row starting each section, then a row per
     /// list with its name, status and a RAW link to its file.
     /// </summary>
     public static Dictionary<string, (string Name, string Section, int Total)> ParseDirectory(string markdown)
