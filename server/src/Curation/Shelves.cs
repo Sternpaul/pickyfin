@@ -130,7 +130,7 @@ public static class Shelves
     /// <summary>List sections off unless switched on: monthly reports, anticipation and archived lists.</summary>
     public static readonly string[] DefaultSectionsOff = { "Top Films Report", "Most Anticipated Leaderboard", "Archived Lists" };
     /// <summary>Lists off unless switched on by themselves, by words in their name.</summary>
-    private static readonly string[] ListWordsOff = { "adult", "watchlist", "popular this week", "most anticipated" };
+    private static readonly string[] ListWordsOff = { "adult", "popular this week", "most anticipated" };
 
     private static readonly HashSet<string> NightTags = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -151,6 +151,8 @@ public static class Shelves
         if (s.ListsOn.Contains(list.File, StringComparer.OrdinalIgnoreCase)) return true;
         if (s.ListsOff.Contains(list.File, StringComparer.OrdinalIgnoreCase)) return false;
         if (s.ListSectionsOff.Contains(list.Section, StringComparer.OrdinalIgnoreCase)) return false;
+        // Someone's own watchlist ("…-watchlist.json"), not lists like "Films on the Most Watchlists"
+        if (list.File.EndsWith("watchlist.json", StringComparison.OrdinalIgnoreCase)) return false;
         return !ListWordsOff.Any(w => list.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
 

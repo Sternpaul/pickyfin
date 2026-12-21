@@ -244,6 +244,12 @@ public class ShelvesTests
         Assert.Equal(new Charts.ListInfo("top-100-danish-films.json", "Top 100 Danish Films", "By Country & Region", 100, true, false), lists["top-100-danish-films.json"]);
         Assert.True(lists["top-250-miniseries.json"].Series);
         Assert.False(lists["1001-movies.json"].Ranked);
+
+        // On by default: lists about watchlists. Off: someone's own watchlist, adult films
+        var settings = new Pickyfin.Server.ServerSettings();
+        Assert.True(Shelves.IsListOn(new("top-100-films-on-the-most-watchlists.json", "Top 100 Films on the Most Watchlists", "Miscellaneous", 100, true, false), settings));
+        Assert.False(Shelves.IsListOn(new("someone-watchlist.json", "Someone Watchlist", "Other", 80, false, false), settings));
+        Assert.False(Shelves.IsListOn(new("top-50-adult-films.json", "Top 50 Adult Films", "Core Lists", 50, true, false), settings));
     }
 
     [Fact]
