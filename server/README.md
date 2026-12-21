@@ -106,7 +106,7 @@ What looks wrong goes to the **Issues** page.
 
 Every movie shows how far its tags can be trusted: checked by you, looked up on the web, second opinion agrees, or AI only. The Movies page can filter by that, and any movie can be marked as checked.
 
-On the Issues page, each movie can be opened and fixed by hand, looked up again, or marked as fine. Any movie can be looked up by hand from its page under Movies ("Look up on the web, then describe"). Movies you edit or mark as fine are never flagged again.
+On the Issues page, each movie can be opened and fixed by hand, looked up on the web, or marked as fine. When the second opinion disagrees, you pick a side: keep the current tags, use its suggestion, or just remove the tag it called wrong; the page shows the resulting tags for each. A movie already described from web text isn't offered another lookup for that, since the two AIs would only disagree again. Any movie can be looked up by hand from its page under Movies ("Look up on the web, then describe"). Movies you edit, decide on or mark as fine are never flagged again.
 
 ## Run it
 

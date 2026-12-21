@@ -500,6 +500,9 @@
   .issue ul, .issue-box ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; }
   .issue ul li, .issue-box ul li { margin: 2px 0; }
   .issue .tagsnow { font-size: 13px; color: var(--faint); margin-top: 6px; }
+  .issue .choice { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .issue .choice b, .issue-box .choice b { font-weight: 600; color: var(--text); }
+  .issue-box .choice { font-size: 13.5px; color: var(--muted); margin-top: 4px; }
   .issue .acts { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
   .issue.queued { opacity: .55; }
   .issue.queued:has(.busy-note) { opacity: 1; }
@@ -674,10 +677,10 @@
     <section data-page="issues" class="hidden">
       <div class="page-head"><div>
         <h1>Issues</h1>
-        <p>Films and series whose tags may be wrong: the AI didn't know the title, the tags don't fit the genres Jellyfin has, or a second AI disagreed. Correct them by hand, look them up on the web and tag them again, or mark them as fine.</p>
+        <p>Films and series whose tags may be wrong: the AI didn't know the title, the tags don't fit the genres Jellyfin has, or a second AI disagreed. When two AIs disagree, pick a side: keep the tags or use the second opinion. You can also correct them by hand, or look up titles the web hasn't been asked about. What you decide is final; the title isn't flagged again.</p>
       </div></div>
       <div class="summary-line" id="iss-sum"></div>
-      <div class="actions" style="margin-bottom:8px"><button class="btn" id="iss-all">Look up all on the web and tag again</button><span class="note" id="iss-note"></span></div>
+      <div class="actions" style="margin-bottom:8px"><button class="btn" id="iss-all">Look up on the web and tag again</button><span class="note" id="iss-note"></span></div>
       <div id="issues"><div class="empty">Loading…</div></div>
     </section>
 
@@ -2126,7 +2129,8 @@ async function openMovie(id) {
     : 'Described by the AI · not checked yet';
   $('#d-body').innerHTML = `
     ${d.Issue ? `<div class="issue-box"><b>These tags may be wrong</b><ul>${d.Issue.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
-      <div class="actions"><button class="btn" id="i-fine">They're fine, mark as checked</button><span class="note" id="i-note"></span></div></div>` : ''}
+      ${choiceLines(d.Choices, m)}
+      <div class="actions"><button class="btn" id="i-fine">${d.Choices?.length ? 'Keep current tags' : "They're fine, mark as checked"}</button>${choiceButtons(d.Choices)}<span class="note" id="i-note"></span></div></div>` : ''}
     <div class="film-top">${poster(m.Id, m.Title)}
       <div class="facts">
         <div class="label" style="margin-bottom:6px">${who}</div>
@@ -2201,6 +2205,7 @@ async function openMovie(id) {
     } catch (err) { $('#e-note').textContent = err.message; $('#e-note').className = 'note err'; }
   };
   if ($('#i-fine')) $('#i-fine').onclick = async () => { await call('POST', `/api/movies/${id}/fine`); toast('Marked as fine'); openMovie(id); afterIssueChange(); };
+  wireChoices($('#d-body'), { Id: id, Title: m.Title }, d.Issue, () => { drawerDirty = null; openMovie(id); afterIssueChange(); });
   $('#e-retag').onclick = async e => {
     e.target.disabled = true; $('#e-note').className = 'note'; $('#e-note').textContent = 'Asking the AI… free models can take a few minutes.';
     try { await call('POST', `/api/movies/${id}/retag`); toast('Described again by the AI'); openMovie(id); refreshMovieList(); }
@@ -2210,6 +2215,20 @@ async function openMovie(id) {
 function afterIssueChange() { refreshMovieList(); if (!$('section[data-page="issues"]').classList.contains('hidden')) loadIssues(); loadStatus(); }
 
 // ---------- issues ----------
+// Two AIs disagree: what the tags would be with the second one's, and buttons to take them
+const quoted = tags => tags.map(t => `“${t}”`).join(', ');
+const choiceName = c => c.Id === 'swap' ? 'Use second opinion' : `Just remove ${c.Removed.length === 1 ? quoted(c.Removed) : c.Removed.length + ' tags'}`;
+const choiceLines = (choices, m) => !choices?.length ? '' : [
+  ['Keep current tags', m], ...choices.map(c => [choiceName(c), c]),
+].map(([name, t]) => `<div class="choice"><b>${esc(name)}:</b> ${esc([...t.Subcategories, ...t.Moods].join(', '))}</div>`).join('');
+const choiceButtons = choices => (choices || []).map(c => `<button class="btn follow" data-choice="${c.Id}">${esc(choiceName(c))}</button>`).join('');
+function wireChoices(root, m, lines, done) {
+  root.querySelectorAll('.follow').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    try { await call('POST', `/api/movies/${m.Id}/follow`, { Choice: b.dataset.choice, Lines: lines }); toast(`${m.Title}: tags changed`); done(); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  });
+}
 let issuesTimer;
 async function loadIssues() {
   const r = await call('GET', '/api/issues');
@@ -2222,11 +2241,13 @@ async function loadIssues() {
     ['you', 'checked by you'], ['web', 'looked up on the web'], ['second', 'second opinion agrees'], ['ai', 'AI only'],
   ].map(([k, label]) => `<span><b>${(r.Trust[k] || 0).toLocaleString()}</b> ${label}</span>`).join('');
   const all = $('#iss-all');
-  all.disabled = !w.Configured || !!w.Blocked || !r.Items.length || r.LookingUpAll;
-  all.textContent = r.LookingUpAll ? `Looking up… ${r.LookupDone} of ${r.LookupTotal} done` : 'Look up all on the web and tag again';
+  const helped = r.Items.filter(it => it.LookupHelps).length;
+  all.classList.toggle('hidden', !helped && !r.LookingUpAll);
+  all.disabled = !w.Configured || !!w.Blocked || r.LookingUpAll;
+  all.textContent = r.LookingUpAll ? `Looking up… ${r.LookupDone} of ${r.LookupTotal} done` : `Look up ${helped.toLocaleString()} on the web and tag again`;
   clearTimeout(issuesTimer);
   if (r.LookingUpAll) issuesTimer = setTimeout(() => { if (!$('section[data-page="issues"]').classList.contains('hidden')) loadIssues(); }, 4000);
-  $('#iss-note').textContent = w.Blocked && w.Configured ? w.Blocked : '';
+  $('#iss-note').textContent = helped && w.Blocked && w.Configured ? w.Blocked : '';
   const box = $('#issues');
   if (!r.Items.length) { box.innerHTML = `<div class="empty">Nothing to look at.${r.CheckEnabled ? '' : ' Switch on the second opinion on the AI page to have every movie reviewed.'}</div>`; return; }
   box.innerHTML = '';
@@ -2237,17 +2258,19 @@ async function loadIssues() {
     el.innerHTML = `${poster(m.Id, m.Title)}
       <div><div class="t">${esc(m.Title)} <span class="y" style="color:var(--faint);font-weight:400">${m.Aired ?? m.Year ?? ''}${m.Kind === 'series' ? ' · series' : ''}</span></div>
         <ul>${it.Lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
-        <div class="tagsnow">${m.Tagged ? 'Now: ' + esc([...m.Subcategories, ...m.Moods].join(', ')) : 'No tags yet'}${it.LookedUp ? (it.FoundOnWeb ? ' · already looked up on the web' : ' · nothing found on the web') : ''}</div></div>
+        ${it.Lookup ? '' : choiceLines(it.Choices, m)}
+        <div class="tagsnow">${[it.Choices.length && !it.Lookup ? '' : m.Tagged ? 'Now: ' + esc([...m.Subcategories, ...m.Moods].join(', ')) : 'No tags yet', it.LookedUp ? (it.FoundOnWeb ? 'already looked up on the web' : 'nothing found on the web') : ''].filter(Boolean).join(' · ')}</div></div>
       <div class="acts">${it.Lookup === 'working' ? '<span class="note busy-note">Looking up and describing now…</span>'
         : it.Lookup === 'waiting' ? '<span class="note">Waiting its turn</span>'
-        : `<button class="btn open">Open</button>${w.Configured ? '<button class="btn look">Look up again</button>' : ''}<button class="btn quiet fine">They're fine</button>`}</div>`;
+        : `${it.Choices.length ? `<button class="btn fine">Keep current tags</button>${choiceButtons(it.Choices)}` : ''}${w.Configured && it.LookupHelps ? '<button class="btn look">Look up again</button>' : ''}<button class="btn${it.Choices.length ? ' quiet' : ''} open">${it.Choices.length ? 'Edit by hand' : 'Open'}</button>${it.Choices.length ? '' : '<button class="btn quiet fine">They\'re fine</button>'}`}</div>`;
     if (it.Lookup) el.classList.add('queued');
     el.querySelector('.look') && (el.querySelector('.look').textContent = it.LookedUp ? 'Look up again' : 'Look up on the web');
     const open = () => openMovie(m.Id);
     $('.poster', el).onclick = open; $('.t', el).onclick = open;
     if (it.Lookup) { box.appendChild(el); return; }
     $('.open', el).onclick = open;
-    $('.fine', el).onclick = async () => { await call('POST', `/api/movies/${m.Id}/fine`); el.remove(); toast('Marked as fine'); loadStatus(); };
+    wireChoices(el, m, it.Lines, () => { loadIssues(); loadStatus(); });
+    $('.fine', el).onclick = async () => { await call('POST', `/api/movies/${m.Id}/fine`); toast(it.Choices.length ? `${m.Title}: tags kept` : 'Marked as fine'); loadIssues(); loadStatus(); };
     if ($('.look', el)) $('.look', el).onclick = async e => {
       e.target.disabled = true; e.target.textContent = 'Looking up…';
       try { await call('POST', `/api/movies/${m.Id}/lookup`); toast(`${m.Title}: looked up and described again`); loadIssues(); loadStatus(); }
@@ -2259,7 +2282,7 @@ async function loadIssues() {
 }
 $('#iss-all').addEventListener('click', async e => {
   e.target.disabled = true;
-  try { await call('POST', '/api/issues/lookup-all'); toast('Looking up every flagged title, 20 at a time'); setTimeout(loadIssues, 1000); }
+  try { await call('POST', '/api/issues/lookup-all'); toast('Looking up flagged titles, 20 at a time'); setTimeout(loadIssues, 1000); }
   catch (err) { toast(err.message); e.target.disabled = false; }
 });
 // Parallel's mode and limit only matter with a key (without one it's free and fast)

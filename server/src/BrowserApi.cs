@@ -20,6 +20,10 @@ public static class BrowserApi
         // Series only
         List<string>? SeriesKinds = null, string? Format = null);
 
+    /// <param name="Choice">"swap" or "remove" (see Objection).</param>
+    /// <param name="Lines">The issue as the page showed it, so nobody follows an objection they didn't see.</param>
+    public sealed record FollowChoice(string Choice, List<string>? Lines);
+
     public sealed record LetterboxdSettings(bool Use, string? Username);
 
     /// <summary>A row as the admin left it: all movies in order, which of them they added, and which they took out.</summary>
@@ -119,6 +123,7 @@ public static class BrowserApi
         m.OriginalTitle,
         m.Countries,
         Issue = m.Issue?.Split('\n'),
+        Choices = Objection.Choices(m),
         m.Checked,
         m.WebNotes,
         m.Verified,
@@ -402,6 +407,8 @@ public static class BrowserApi
                 {
                     Summary = Summary(m, names),
                     Lines = m.Issue!.Split('\n'),
+                    Choices = Objection.Choices(m),
+                    LookupHelps = Objection.LookupHelps(m),
                     LookedUp = m.WebNotes is not null,
                     FoundOnWeb = !string.IsNullOrEmpty(m.WebNotes),
                     Lookup = _lookupAllRunning == 1 ? LookupState(m.ItemId) : null,
@@ -445,6 +452,25 @@ public static class BrowserApi
             return Results.Ok();
         });
 
+        // Two AIs disagree: take the second one's side
+        admin.MapPost("/movies/{id:guid}/follow", async (Guid id, FollowChoice body, Database database, MovieHistory history, CancellationToken ct) =>
+        {
+            await using var db = database.Open();
+            var movie = await db.Movies.FirstOrDefaultAsync(m => m.ItemId == id, ct);
+            if (movie is null) return Results.NotFound();
+            var issue = movie.Issue;
+            var choice = Objection.Choices(movie).FirstOrDefault(c => c.Id == body.Choice);
+            if (choice is null || issue != string.Join("\n", body.Lines ?? new()))
+                return Results.Problem("This title's tags or issues changed in the meantime. Reload and look again.", statusCode: 409);
+            var before = MovieHistory.Tags(movie);
+            Objection.Apply(movie, choice);
+            await db.SaveChangesAsync(ct);
+            await history.AddAsync(MovieHistory.Entry(movie, "you", null, before,
+                (choice.Id == Objection.Swap ? "You followed the second opinion" : "You removed what the second opinion called wrong")
+                + "; this cleared: " + issue!.Replace("\n", "; ")), ct);
+            return Results.Ok();
+        });
+
         // What happened to a film's tags, oldest first
         admin.MapGet("/movies/{id:guid}/history", async (Guid id, MovieHistory history, CancellationToken ct) =>
             Results.Ok((await history.ForAsync(id, ct)).Select(h => new
@@ -470,7 +496,7 @@ public static class BrowserApi
             return Results.Ok(Detail(movie, await LibraryNamesAsync(sync, jellyfin, ct)));
         });
 
-        // Every open issue: look up on the web and tag again, in the background
+        // Every open issue a lookup can help with: look up on the web and tag again, in the background
         admin.MapPost("/issues/lookup-all", (MovieStore store, MovieClassifier classifier, AIProviderFactory ai, WebLookup web, IHostApplicationLifetime life, ILoggerFactory logs) =>
         {
             if (!ServerSettings.Current.HasAiKey) return Results.Problem("No AI key set (AI page).", statusCode: 400);
@@ -483,7 +509,7 @@ public static class BrowserApi
                 try
                 {
                     var open = (await store.GetAllTitlesAsync(ct))
-                        .Where(m => m.Issue is not null && !ServerSettings.Current.IsLibraryExcluded(m.Libraries))
+                        .Where(m => m.Issue is not null && Objection.LookupHelps(m) && !ServerSettings.Current.IsLibraryExcluded(m.Libraries))
                         .OrderBy(m => m.IsSeries).ToList(); // films first
                     log.LogInformation("Look up all: {What} flagged, {Batch} per AI call", Titles.Count(open), MovieClassifier.BatchSize);
                     lock (LookupGate) { _lookupWaiting = open.Select(m => m.ItemId).ToHashSet(); _lookupWorking = new(); _lookupDone = 0; _lookupTotal = open.Count; }
