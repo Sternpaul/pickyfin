@@ -45,7 +45,7 @@ class PickyfinPopularRow(
 			}
 			// None of this week's popular ones in this library: no row (not "Recently added" either)
 			if (set.inLibrary(popular, view.id).isEmpty()) continue
-			val title = if (several) context.getString(named, view.name.orEmpty()) else popular.title
+			val title = if (several) context.getString(named, view.name.orEmpty()) else context.getString(if (kind == PickyfinShelves.SERIES) R.string.pickyfin_trending else R.string.pickyfin_popular)
 			PickyfinShelves.addRow(context, api, rowsAdapter, cardPresenter, set, popular, title, parentId = view.id)
 		}
 	}

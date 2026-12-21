@@ -37,7 +37,7 @@ obscure ones, and ones that fit the person: their description, the countries the
 their audio language in Jellyfin and the country the server is set to); from the time of year (Advent and Christmas,
 Silvester, Karneval, Valentine's, Easter, Halloween, award season, Berlinale, Cannes,
 Venice, TIFF, the seasons, and your own); and "Popular this week" (Letterboxd) or
-"Trending this week" (TMDB, with a TMDB key). The **Shelves** page switches kinds of
+"Series trending this week" (TMDB, with a TMDB key). The **Shelves** page switches kinds of
 shelves, moments, list sections and single lists on or off for everyone. Each
 person's **Shelves** tab shows a visit as their TV could show it, and lets you pin
 shelves, hide shelves (or whole kinds), switch on lists that are off for everyone,

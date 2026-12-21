@@ -10,9 +10,7 @@ import kotlinx.serialization.json.Json
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.constant.ChangeTriggerType
-import androidx.leanback.widget.OnItemViewClickedListener
 import org.jellyfin.androidtv.ui.GridButton
-import org.jellyfin.androidtv.ui.itemhandling.GridButtonBaseRowItem
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.browsing.BrowseRowDef
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
@@ -87,16 +85,20 @@ class PickyfinLibraryFragment : EnhancedBrowseFragment() {
 		rowAdapter.add(0, ListRow(HeaderItem(getString(R.string.lbl_views)), buttons))
 	}
 
+	/** "Lists", and "See all" at the end of a list's shelf: the whole list. */
+	override fun onButtonClicked(button: GridButton): Boolean {
+		val kind = kind ?: return false
+		val destination = when {
+			button.id == PickyfinShelves.LISTS -> PickyfinListsFragment.destination(kind, mFolder?.id)
+			button is SeeAllButton -> PickyfinListFragment.destination(kind, button.shelf, button.library)
+			else -> return false
+		}
+		navigationRepository.navigate(destination)
+		return true
+	}
+
 	override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
 		super.onViewCreated(view, savedInstanceState)
-		// "See all" at the end of a list's shelf: the whole list
-		mClickedListener.registerListener(OnItemViewClickedListener { _, item, _, _ ->
-			val kind = kind ?: return@OnItemViewClickedListener
-			if (item is GridButton && item.id == PickyfinShelves.LISTS)
-				navigationRepository.navigate(PickyfinListsFragment.destination(kind, mFolder?.id))
-			val button = (item as? GridButtonBaseRowItem)?.gridButton as? SeeAllButton ?: return@OnItemViewClickedListener
-			navigationRepository.navigate(PickyfinListFragment.destination(kind, button.shelf, button.library))
-		})
 		// Start on the first row below the buttons, once the rows had a moment to load
 		view.postDelayed({
 			if (isAdded && mRowsFragment != null && mRowsFragment.selectedPosition == 0 && mRowsAdapter.size() > 1)

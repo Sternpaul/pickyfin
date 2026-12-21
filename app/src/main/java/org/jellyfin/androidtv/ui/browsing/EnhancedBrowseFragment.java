@@ -354,11 +354,17 @@ public class EnhancedBrowseFragment extends Fragment implements RowLoader, View.
         ItemRowAdapterHelperKt.refreshItem((ItemRowAdapter) mCurrentRow.getAdapter(), api.getValue(), this, mCurrentItem);
     }
 
+    /** Pickyfin: a page's own buttons; true when it handled the click. */
+    protected boolean onButtonClicked(GridButton button) {
+        return false;
+    }
+
     private final class SpecialViewClickedListener implements OnItemViewClickedListener {
         @Override
         public void onItemClicked(Presenter.ViewHolder itemViewHolder, Object item, RowPresenter.ViewHolder rowViewHolder, Row row) {
             if (item instanceof GridButtonBaseRowItem) item = ((GridButtonBaseRowItem) item).getGridButton();
             if (item instanceof GridButton) {
+                if (onButtonClicked((GridButton) item)) return;
                 switch (((GridButton) item).getId()) {
                     case GRID:
                         navigationRepository.getValue().navigate(Destinations.INSTANCE.libraryBrowser(mFolder, null));

@@ -328,7 +328,7 @@ public static class Shelves
             var found = items.Where(i => i is { } id && byId.TryGetValue(id, out var t) && Allowed(t)).Select(i => i!.Value).Distinct().ToList();
             if (found.Count > 0)
             {
-                shelves.Add(new Shelf("popular", series ? "Trending this week" : "Popular this week", "popular", 1, found)
+                shelves.Add(new Shelf("popular", series ? "Series trending this week" : "Popular this week", "popular", 1, found)
                 { KeepWatched = true, Note = series ? $"{found.Count} of TMDB's trending series" : $"{found.Count} of Letterboxd's {input.Charts.Popular.Count}" });
                 constant.Add("popular");
             }

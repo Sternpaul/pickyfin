@@ -51,6 +51,34 @@ class PickyfinTests : FunSpec({
 		PickyfinData.parse(user, 5L, mapOf("v" to "1", "ids" to "abc")) shouldBe null
 	}
 
+	test("listGroups() puts started lists first and counts only this library's titles") {
+		val here = java.util.UUID(0, 1)
+		val there = java.util.UUID(0, 2)
+		val ids = (1L..6L).map { java.util.UUID(1, it) }
+		fun list(key: String, section: String, items: List<java.util.UUID>, progress: String) =
+			Shelf(key, key, section, 1.0, items, progress = progress, all = items)
+		val set = ShelfSet(
+			emptyList(), emptyList(), emptyList(), emptyList(),
+			libraries = ids.associateWith { setOf(if (it == ids[5]) there else here) },
+			lists = listOf(
+				list("little", "Official", ids.take(4), "1/4"),
+				list("nearly", "", ids.take(4), "3/4"),
+				list("done", "Official", ids.take(2), "2/2"),
+				list("split", "Official", ids, "3/6"),
+				list("elsewhere", "Official", ids.takeLast(1), "0/1"),
+			),
+		)
+		val groups = listGroups(set, here, "Started", "Lists")
+		groups.map { it.title to it.lists.map { l -> l.shelf.key } } shouldBe listOf(
+			"Started" to listOf("nearly", "little"),
+			"Official" to listOf("little", "done", "split"),
+			"Lists" to listOf("nearly"),
+		)
+		val split = groups[1].lists.last()
+		split.count shouldBe 5
+		split.seen shouldBe null
+	}
+
 	test("PickyfinData.parse() reads the shelves and the lists each title is on") {
 		val a = java.util.UUID.fromString("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0")
 		val b = java.util.UUID.fromString("11111111-2222-3333-4444-555555555555")

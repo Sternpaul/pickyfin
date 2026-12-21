@@ -35,6 +35,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.constant.ImageType
+import org.jellyfin.androidtv.pickyfin.SeeAllButton
+import org.jellyfin.androidtv.pickyfin.SeeAllCard
 import org.jellyfin.androidtv.ui.base.JellyfinTheme
 import org.jellyfin.androidtv.ui.base.Text
 import org.jellyfin.androidtv.ui.composable.AsyncImage
@@ -323,6 +325,8 @@ private fun CardViewHolderContent(
 						modifier = Modifier
 							.fillMaxSize()
 					)
+				} else if (item is GridButtonBaseRowItem && item.gridButton is SeeAllButton) {
+					SeeAllCard(item.gridButton.text)
 				} else if (item is GridButtonBaseRowItem && item.gridButton.imageRes != null) {
 					Image(
 						painter = painterResource(item.gridButton.imageRes),
